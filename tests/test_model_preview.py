@@ -61,6 +61,23 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertEqual(empty['triangle_count'], 0)
         self.assertEqual(empty['unresolved'], ['bad model'])
 
+    def test_gl_upload_uses_current_context(self):
+        # A real selection runs outside paintGL; uploading without an active
+        # context segfaulted on the desktop driver, so pin the bind order.
+        path = os.path.abspath(os.path.join(
+            _HERE, '..', 'src', 'w3xmpq', 'gui', 'model_view.py'))
+        with open(path, encoding='utf-8') as handle:
+            source = handle.read()
+        body = source.split('    def set_mesh(self, mesh):', 1)[1].split(
+            '    def clear(self):', 1)[0]
+        self.assertIn('self.makeCurrent()', body)
+        self.assertIn('self._upload()', body)
+        self.assertIn('self.doneCurrent()', body)
+        self.assertLess(body.index('self.makeCurrent()'),
+                        body.index('self._upload()'))
+        self.assertLess(body.index('self._upload()'),
+                        body.index('self.doneCurrent()'))
+
 
 if __name__ == '__main__':
     unittest.main()

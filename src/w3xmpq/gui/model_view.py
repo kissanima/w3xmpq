@@ -82,7 +82,15 @@ class ModelView(QOpenGLWidget):
         self.mesh = mesh or empty_preview_mesh()
         self._reset_camera()
         if self._gl is not None:
-            self._upload()
+            # This slot runs on the selection signal, not inside paintGL, so
+            # Qt has not made our context current. Buffer create/allocate with
+            # no current context is undefined behaviour and can segfault on a
+            # real driver; bind it explicitly for the upload.
+            self.makeCurrent()
+            try:
+                self._upload()
+            finally:
+                self.doneCurrent()
         self.update()
 
     def clear(self):
