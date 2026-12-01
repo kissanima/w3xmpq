@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### New — concatenated MDX model packs
+- Some `War3.mpq` members (for example `T.mpq`) are concatenated `MDLX`
+  blobs, not MPQ archives or single models. The preview now detects each
+  member span and shows `1/N` with **◀ Model / Model ▶** navigation instead
+  of treating the next `MDLX` tag as an oversized chunk.
+- **Export FBX** converts only the selected pack member, names the output
+  with the member number, and records that member in the JSON sidecar.
+- Package API adds `model_spans()`, `pack_member()` and
+  `extract_pack_member()`; invalid gaps, oversized chunks and out-of-range
+  indices still raise `Mdx2FbxError` rather than guessing a boundary.
+
+### Fixed
+- Real-display single-click model preview could segfault because Qt GL
+  buffers were uploaded without a current OpenGL context. Uploads now bind
+  and release the context around the buffer work.
+
+### Verified
+- 155 tests pass, including concatenated-pack extraction, preview-member
+  selection and GUI navigation/export guards.
+
 ### New — GUI redesign (inspector-first)
 - **The verdict is the headline.** A summary strip shows `X / Y blocks
   recovered` with a progress bar, map metadata, the safety badge and the

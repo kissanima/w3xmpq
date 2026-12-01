@@ -136,7 +136,9 @@ A professional windowed interface built on Qt/PySide6:
 - **Static 3D model preview** — a **single click** on an `MDLX`/`.mdx` row
   opens an orbitable, zoomable rest-pose mesh in the preview pane; wireframe,
   reset-view and **Export FBX** buttons sit in the preview header. No
-  temporary FBX is created just to preview the model
+  temporary FBX is created just to preview the model. Concatenated model
+  packs such as `T.mpq` in `War3.mpq` open as `1/N` with **◀ Model / Model ▶**
+  navigation; **Export FBX** writes only the selected member
 - **JASS syntax highlighting** — keywords, natives, numbers and comments
   are coloured in script previews
 - **Right-click** a file → Preview · Extract selected… · Copy name
@@ -212,6 +214,14 @@ budget 128; all three are overridable. Exceeding a limit truncates and sets
 In the GUI, selecting a model previews this same geometry directly; the FBX
 button above the viewport calls the exporter with the selected archive entry.
 The preview is read-only and uses the same vertex/index/geoset limits.
+
+Some Warcraft III members named `A.mpq` … `Z.mpq` are not MPQ archives: they
+are concatenated `MDLX` blobs. The GUI and package API detect each member
+span, so a second `MDLX` tag is a new model rather than an oversized chunk.
+Use `model_spans()`, `pack_member()` or `extract_pack_member()` from
+`w3xmpq.core.mdx2fbx` for automated member selection. The `mdx2fbx` CLI still
+expects one MDX model per input; select a pack member in the GUI or call the
+API when processing a pack.
 
 The converter is deliberately conservative. It does **not** apply animation,
 skin weights, material/texture animation, shader semantics, particle/light/

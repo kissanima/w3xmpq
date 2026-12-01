@@ -178,6 +178,9 @@ are reported in `unresolved[]`, never guessed.
 | Function | Returns | Notes |
 |---|---|---|
 | `extract(data, max_vertices=50000, max_indices=150000, max_geosets=128)` | `dict` | Bounded geometry plan (`w3xmpq-mdx-geometry-v1`). Exceeding a limit sets `truncated: true`. |
+| `model_spans(data)` | `list[(start, end)]` | Byte spans of every model in a concatenated `MDLX` pack. |
+| `pack_member(data, index=0)` | `(bytes, count, start, end)` | One bounded pack member; invalid gaps or indices raise `Mdx2FbxError`. |
+| `extract_pack_member(data, index=0, **kwargs)` | `dict` | Geometry plan for one pack member, with `pack_count`, `pack_index`, `pack_offset` and `pack_bytes`. |
 | `write_fbx(plan, texture_map=None)` | `str` | Deterministic FBX 7.4 ASCII text. |
 | `read_archive_member(archive_path, member)` | `(bytes, resolved_member)` | Direct hash probe; slash-normalizes and resolves a bare stem to `.mdx`. Returns `(None, None)` when absent. |
 | `normalise_member(member)` | `str` | Validates MPQ member paths and appends `.mdx` to a bare stem. |
@@ -220,7 +223,10 @@ The GUI consumes these buffers in `w3xmpq.gui.model_view.ModelView`. A single
 click on an `MDLX`/`.mdx` row selects the Model page automatically; the
 viewport supports left-drag orbit, wheel zoom, right-drag pan, wireframe and
 camera reset. The **Export FBX** button calls `convert_mdx_to_fbx` on the
-selected entry. Preview never writes a temporary FBX.
+selected entry. Preview never writes a temporary FBX. For concatenated
+`MDLX` packs, `build_preview_mesh(data, model_index=N)` extracts only member
+`N`; the GUI exposes this as **◀ Model / Model ▶** with a `1/N` label, and
+export uses that same selected blob.
 
 ## Error handling
 

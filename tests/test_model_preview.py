@@ -38,6 +38,16 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertEqual(mesh['geoset_ranges'][0]['index_count'], 6)
         self.assertFalse(mesh['truncated'])
 
+    def test_concatenated_pack_preview_selects_a_member(self):
+        pack = self.blob + self.blob
+        mesh = build_preview_mesh(pack, model_index=1)
+        self.assertEqual(mesh['pack_count'], 2)
+        self.assertEqual(mesh['pack_index'], 1)
+        self.assertEqual(mesh['pack_offset'], len(self.blob))
+        self.assertEqual(mesh['triangle_count'], 2)
+        self.assertIn('model pack: showing member 2 of 2',
+                      mesh['unresolved'])
+
     def test_colours_are_deterministic(self):
         first = build_preview_mesh(self.blob)['colors']
         second = build_preview_mesh(self.blob)['colors']

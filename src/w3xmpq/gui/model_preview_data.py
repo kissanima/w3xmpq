@@ -12,7 +12,8 @@ import hashlib
 import math
 
 from ..core.mdx2fbx import (DEFAULT_MAX_GEOSETS, DEFAULT_MAX_INDICES,
-                            DEFAULT_MAX_VERTICES, Mdx2FbxError, extract)
+                            DEFAULT_MAX_VERTICES, Mdx2FbxError, extract,
+                            extract_pack_member)
 
 SCHEMA = "w3xmpq-model-preview-v1"
 
@@ -55,18 +56,26 @@ def _slot_colour(slots, geoset_index):
     return FALLBACK_PALETTE[geoset_index % len(FALLBACK_PALETTE)]
 
 
-def build_preview_mesh(data, max_vertices=DEFAULT_MAX_VERTICES,
+def build_preview_mesh(data, model_index=0,
+                       max_vertices=DEFAULT_MAX_VERTICES,
                        max_indices=DEFAULT_MAX_INDICES,
                        max_geosets=DEFAULT_MAX_GEOSETS):
     """Build flat preview buffers from raw MDX ``data``.
 
-    Returns a JSON-safe dict with ``positions`` (xyz), ``normals`` (xyz),
-    ``colors`` (rgba), ``indices`` (triangle list) and ``wire_indices`` (line
-    list). Missing normals use a +Z preview normal and are reported in
-    ``unresolved``; they are never written back into FBX.
+    A concatenated model pack is detected when a single-model parse fails;
+    ``model_index`` selects one member and the returned plan carries
+    ``pack_count`` / ``pack_index``. Returns a JSON-safe dict with
+    ``positions`` (xyz), ``normals`` (xyz), ``colors`` (rgba), ``indices``
+    (triangle list) and ``wire_indices`` (line list). Missing normals use a
+    +Z preview normal and are reported in ``unresolved``; they are never
+    written back into FBX.
     """
-    plan = extract(data, max_vertices=max_vertices, max_indices=max_indices,
-                   max_geosets=max_geosets)
+    limits = dict(max_vertices=max_vertices, max_indices=max_indices,
+                  max_geosets=max_geosets)
+    try:
+        plan = extract(data, **limits)
+    except Mdx2FbxError:
+        plan = extract_pack_member(data, model_index, **limits)
     positions = []
     normals = []
     colours = []
@@ -140,6 +149,10 @@ def build_preview_mesh(data, max_vertices=DEFAULT_MAX_VERTICES,
         "center": center,
         "radius": radius,
         "model_name": plan.get("model", ""),
+        "pack_count": int(plan.get("pack_count", 1)),
+        "pack_index": int(plan.get("pack_index", 0)),
+        "pack_offset": int(plan.get("pack_offset", 0)),
+        "pack_bytes": int(plan.get("pack_bytes", plan.get("source_size", 0))),
         "geoset_count": plan.get("geoset_count", 0),
         "included_geosets": included,
         "vertex_count": len(positions) // 3,
@@ -164,6 +177,10 @@ def empty_preview_mesh(message=""):
         "center": [0.0, 0.0, 0.0],
         "radius": 1.0,
         "model_name": "",
+        "pack_count": 1,
+        "pack_index": 0,
+        "pack_offset": 0,
+        "pack_bytes": 0,
         "geoset_count": 0,
         "included_geosets": 0,
         "vertex_count": 0,

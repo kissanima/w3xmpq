@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel,
 
 from ..core import filetypes
 from ..core.blp import open_blp
+from ..core.mdx2fbx import pack_member
 from . import theme
 from .jass_highlight import JassHighlighter, is_jass
 from .model_preview_data import (Mdx2FbxError, build_preview_mesh,
@@ -96,6 +97,9 @@ class PreviewPane(QWidget):
         self._hex = ""
         self._mode = "text"
         self._model_mesh = empty_preview_mesh()
+        self._model_name = ""
+        self._model_data = b""
+        self._model_blob = b""
         self._highlighter = None
         self._match_total = 0
         self._match_index = 0
@@ -144,6 +148,23 @@ class PreviewPane(QWidget):
         self.hex_btn.clicked.connect(lambda: self.set_mode("hex"))
         self.mode_group.buttonClicked.connect(self._mode_button)
 
+        self.prev_model_btn = QPushButton("\u25c0 Model")
+        self.prev_model_btn.setToolTip("Previous model in this concatenated pack")
+        theme.set_role(self.prev_model_btn, "ghost")
+        self.prev_model_btn.setMaximumWidth(66)
+        self.prev_model_btn.clicked.connect(lambda: self._step_model(-1))
+        hbox.addWidget(self.prev_model_btn)
+        self.next_model_btn = QPushButton("Model \u25b6")
+        self.next_model_btn.setToolTip("Next model in this concatenated pack")
+        theme.set_role(self.next_model_btn, "ghost")
+        self.next_model_btn.setMaximumWidth(66)
+        self.next_model_btn.clicked.connect(lambda: self._step_model(1))
+        hbox.addWidget(self.next_model_btn)
+        self.pack_label = QLabel("")
+        theme.set_role(self.pack_label, "dim")
+        self.pack_label.setToolTip("Concatenated MDX members in this file")
+        hbox.addWidget(self.pack_label)
+
         self.wire_btn = QPushButton("Wire")
         self.wire_btn.setCheckable(True)
         self.wire_btn.setToolTip("Toggle wireframe rendering")
@@ -162,10 +183,11 @@ class PreviewPane(QWidget):
         self.export_model_btn.setToolTip("Export this model as static FBX")
         theme.set_role(self.export_model_btn, "ghost")
         self.export_model_btn.clicked.connect(
-            lambda: self.model_export_requested.emit(self.entry))
+            lambda: self.model_export_requested.emit(self._export_entry()))
         hbox.addWidget(self.export_model_btn)
-        self._model_controls = (self.wire_btn, self.reset_btn,
-                                self.export_model_btn)
+        self._model_controls = (self.prev_model_btn, self.next_model_btn,
+                                self.pack_label, self.wire_btn,
+                                self.reset_btn, self.export_model_btn)
         self._show_model_controls(False)
 
         self.copy_btn = QPushButton("Copy")
@@ -241,6 +263,9 @@ class PreviewPane(QWidget):
         self.entry = None
         self._text = self._hex = ""
         self._model_mesh = empty_preview_mesh()
+        self._model_name = ""
+        self._model_data = b""
+        self._model_blob = b""
         self.name_label.setText("No file selected")
         self.type_label.setText("")
         self.preview.setPlainText("")
@@ -270,6 +295,8 @@ class PreviewPane(QWidget):
         # Single-click routing: models open on the 3D page, textures on the
         # image page, everything else on text. Text/Hex stay one click away.
         if kind.key == "model" and data[:4] == b"MDLX":
+            self._model_name = name
+            self._model_data = data
             self._show_model(name, data)
         else:
             self._model_mesh = empty_preview_mesh()
@@ -323,12 +350,35 @@ class PreviewPane(QWidget):
         for button in self._model_controls:
             button.setVisible(bool(visible))
 
-    def _show_model(self, name, data):
-        """Build and show a bounded static preview from MDX bytes."""
+    def _step_model(self, delta):
+        """Move within a concatenated MDX pack, keeping the same entry."""
+        if not self._model_data:
+            return
+        count = int(self._model_mesh.get("pack_count", 1))
+        index = int(self._model_mesh.get("pack_index", 0)) + delta
+        if count <= 1 or not 0 <= index < count:
+            return
+        self._show_model(self._model_name, self._model_data, index)
+
+    def _export_entry(self):
+        """The selected pack member, or the raw entry for a single model."""
+        if not self._model_blob or not self.entry:
+            return self.entry
+        export = dict(self.entry)
+        export["data"] = self._model_blob
+        export["model_name"] = self._model_mesh.get("model_name") or ""
+        export["pack_index"] = int(self._model_mesh.get("pack_index", 0))
+        export["pack_count"] = int(self._model_mesh.get("pack_count", 1))
+        return export
+
+    def _show_model(self, name, data, index=0):
+        """Build and show one bounded static preview from MDX bytes."""
         try:
-            mesh = build_preview_mesh(data)
+            mesh = build_preview_mesh(data, model_index=index)
+            blob, _count, _start, _end = pack_member(data, index)
         except (Mdx2FbxError, ValueError, OSError) as exc:
             self._model_mesh = empty_preview_mesh()
+            self._model_blob = b""
             self.model_view.clear()
             self._show_model_controls(False)
             self._show_text_page()
@@ -337,22 +387,34 @@ class PreviewPane(QWidget):
             self.status.emit("Could not render model: %s" % exc)
             return False
         self._model_mesh = mesh
+        self._model_blob = blob
         self.model_view.set_mesh(mesh)
         self.model_view.set_mode("wire" if self.wire_btn.isChecked()
                                  else "solid")
         self._mode = "model"
         self.model_btn.setChecked(True)
         self._show_model_controls(True)
+        pack_count = int(mesh.get("pack_count", 1))
+        pack_index = int(mesh.get("pack_index", 0))
+        for widget in (self.prev_model_btn, self.next_model_btn,
+                       self.pack_label):
+            widget.setVisible(pack_count > 1)
+        if pack_count > 1:
+            self.pack_label.setText("%d/%d" % (pack_index + 1, pack_count))
         self.preview_stack.setCurrentIndex(2)
         self._detach_highlighter()
-        self.type_label.setText("%s %s · %d geoset(s), %d tris"
-                                % (filetypes.detect(name, data).label,
-                                   filetypes.detect(name, data).ext,
-                                   mesh["included_geosets"],
-                                   mesh["triangle_count"]))
+        kind = filetypes.detect(name, data)
+        detail = "%s %s · %d geoset(s), %d tris" % (
+            kind.label, kind.ext, mesh["included_geosets"],
+            mesh["triangle_count"])
+        if pack_count > 1:
+            detail += " · member %d/%d" % (pack_index + 1, pack_count)
+        self.type_label.setText(detail)
         note = "rest pose; no animation or textures"
         if mesh["truncated"]:
             note += "; export truncated by limits"
+        if pack_count > 1:
+            note += "; exporting this pack member only"
         self.status.emit("%s — %s" % (filetypes.display_name(self.entry),
                                       note))
         return True

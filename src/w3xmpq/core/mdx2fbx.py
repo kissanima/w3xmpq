@@ -115,6 +115,70 @@ def _chunk_table(data):
     return out
 
 
+def model_spans(data):
+    """Return ``(start, end)`` for each concatenated MDX in a model pack.
+
+    Several War3.mpq members named ``A.mpq`` … ``Z.mpq`` are not archives:
+    they are model/texture blobs with an ``MDLX`` or ``BLP1`` magic and many
+    concatenated members. A second ``MDLX`` at a chunk boundary is therefore
+    a new model, not an oversized chunk. An invalid boundary is reported,
+    never skipped by guessing a model start.
+    """
+    if not data or data[:4] != MAGIC:
+        raise Mdx2FbxError("not an MDX model pack")
+    spans = []
+    pos = 0
+    total = len(data)
+    while pos + 8 <= total:
+        if data[pos:pos + 4] != MAGIC:
+            raise Mdx2FbxError("non-MDX gap at %d in model pack" % pos)
+        at = pos + 4
+        while at + 8 <= total:
+            tag = data[at:at + 4]
+            size = _u32(data, at + 4)
+            if tag == MAGIC and size > total - at - 8:
+                break
+            if size > total - at - 8:
+                raise Mdx2FbxError("chunk %s at %d claims %d bytes"
+                                   % (tag.decode("latin-1"), at, size))
+            at += 8 + size
+        if at > total:
+            raise Mdx2FbxError("model at %d overruns the pack" % pos)
+        spans.append((pos, at))
+        if at >= total:
+            break
+        if data[at:at + 4] != MAGIC:
+            raise Mdx2FbxError("non-MDX gap at %d in model pack" % at)
+        pos = at
+    if not spans:
+        raise Mdx2FbxError("not an MDX model pack")
+    return spans
+
+
+def pack_member(data, index=0):
+    """Return ``(blob, count, start, end)`` for one member of a model pack."""
+    spans = model_spans(data)
+    if not 0 <= index < len(spans):
+        raise Mdx2FbxError("model index %d outside pack of %d"
+                           % (index, len(spans)))
+    start, end = spans[index]
+    return bytes(data[start:end]), len(spans), start, end
+
+
+def extract_pack_member(data, index=0, **kwargs):
+    """Extract one bounded model from a concatenated MDX pack."""
+    blob, count, start, _end = pack_member(data, index)
+    plan = extract(blob, **kwargs)
+    plan["pack_count"] = count
+    plan["pack_index"] = int(index)
+    plan["pack_offset"] = int(start)
+    plan["pack_bytes"] = len(blob)
+    note = "model pack: showing member %d of %d" % (index + 1, count)
+    if note not in plan["unresolved"]:
+        plan["unresolved"].append(note)
+    return plan
+
+
 # -- MPQ member input -----------------------------------------------------
 
 def normalise_member(member):

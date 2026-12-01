@@ -414,19 +414,24 @@ class ArchiveView(QWidget):
         if data[:4] != b"MDLX":
             self.status.emit("Only Warcraft III MDLX models can be exported.")
             return
-        suggested = os.path.splitext(
-            filetypes.entry_name(e).replace("\\", "_"))[0] + ".fbx"
+        base = e.get("model_name") or filetypes.entry_name(e) or "model"
+        pack_count = int(e.get("pack_count", 1))
+        if pack_count > 1:
+            base = "%s_%03d" % (base, int(e.get("pack_index", 0)) + 1)
+        suggested = os.path.splitext(str(base).replace("\\", "_"))[0] + ".fbx"
         out, _ = QFileDialog.getSaveFileName(
             self, "Export model as FBX", suggested, "FBX (*.fbx)")
         if not out:
             return
         try:
+            source_member = e.get("name") or filetypes.entry_name(e)
+            if int(e.get("pack_count", 1)) > 1:
+                source_member += " #%d" % (int(e.get("pack_index", 0)) + 1)
             report = convert_mdx_to_fbx(
                 data, out, sidecar_path=out + ".json",
                 source_info={"kind": "archive-entry",
                              "archive": self.current_path or "",
-                             "member": e.get("name") or
-                             filetypes.entry_name(e)})
+                             "member": source_member})
         except (OSError, Mdx2FbxError, ValueError) as exc:
             self.status.emit("Could not export FBX: %s" % exc)
             return

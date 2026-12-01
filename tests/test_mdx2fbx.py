@@ -17,7 +17,8 @@ sys.path.insert(0, os.path.join(_HERE, 'fixtures'))
 
 import gen_synth  # noqa: E402
 from w3xmpq.core.mdx2fbx import (Mdx2FbxError, convert_mdx_to_fbx,  # noqa: E402
-                                 extract, normalise_member,
+                                 extract, extract_pack_member,
+                                 model_spans, normalise_member, pack_member,
                                  read_archive_member, write_fbx)
 
 
@@ -100,6 +101,25 @@ class TestMdx2Fbx(unittest.TestCase):
         self.assertEqual(geo['texture_slots'][0]['texture'],
                          'Textures\\test.blp')
         self.assertFalse(geo['texture_slots'][0]['team_colour'])
+
+    def test_concatenated_model_pack_selects_one_member(self):
+        pack = self.blob + self.blob
+        spans = model_spans(pack)
+        self.assertEqual(len(spans), 2)
+        self.assertEqual(spans[0], (0, len(self.blob)))
+        blob, count, start, end = pack_member(pack, 1)
+        self.assertEqual(count, 2)
+        self.assertEqual(start, len(self.blob))
+        self.assertEqual(blob, self.blob)
+        self.assertEqual(end, len(pack))
+        plan = extract_pack_member(pack, 1)
+        self.assertEqual(plan['pack_count'], 2)
+        self.assertEqual(plan['pack_index'], 1)
+        self.assertEqual(plan['pack_bytes'], len(self.blob))
+        self.assertIn('model pack: showing member 2 of 2',
+                      plan['unresolved'])
+        with self.assertRaises(Mdx2FbxError):
+            pack_member(pack, 2)
 
     def test_fbx_has_triangles_normals_uvs_and_texture(self):
         text = write_fbx(extract(self.blob))
