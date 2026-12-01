@@ -32,12 +32,16 @@ Three families exist in the wild:
        ``PLAYER_COLOR_*`` names, swapping C and Y before the
        CMYK→RGB conversion reproduces all 24 entries exactly.
 
-Everything in this module is pure Python and dependency free.  For the
-JPEG variant the module does *not* decode pixels itself; it returns a
-valid JPEG stream (:meth:`Blp.jpeg_bytes`) which any JPEG decoder can
-read.  The classic variants are decoded to raw RGBA here.
+The classic variants are decoded to raw RGBA here.  The JPEG variant
+also returns a valid JPEG stream (:meth:`Blp.jpeg_bytes`); decoding its
+pixels to RGBA additionally needs Pillow, which applies the measured
+Y↔C correction above.
+
+The core parser and classic decoders remain pure Python and dependency
+free.  Pillow is optional and only used for JPEG-flavour pixel decoding.
 """
 
+import io
 import struct
 
 from .png import encode_png
@@ -353,11 +357,12 @@ class Blp:
     def rgba(self, level: int = 0):
         """Decode a level to ``(width, height, rgba_bytes)``.
 
-        Only the classic (non-JPEG) flavours can be decoded without a
-        JPEG decoder; the JPEG flavour raises :class:`BlpError`.
+        Classic flavours decode in pure Python.  JPEG-flavour BLPs use
+        Pillow if it is installed and apply the measured Y↔C correction;
+        without Pillow they raise a clear :class:`BlpError`.
         """
         if self.jpeg:
-            raise BlpError("this BLP is JPEG encoded — use jpeg_bytes()")
+            return self._decode_jpeg_rgba(level)
         if level >= len(self.mipmaps):
             raise IndexError("no mipmap level %d" % level)
         m = self.mipmaps[level]
@@ -374,6 +379,29 @@ class Blp:
         if self.kind == "dxt5":
             return w, h, _decode_dxt(chunk, w, h, 16, _decode_dxt5_block)
         raise BlpError("unsupported BLP encoding %d" % self.encoding)
+
+    def _decode_jpeg_rgba(self, level: int):
+        if level >= len(self.mipmaps):
+            raise IndexError("no mipmap level %d" % level)
+        try:
+            from PIL import Image, ImageFile
+        except ImportError as exc:
+            raise BlpError(
+                "JPEG-flavour BLP needs Pillow to decode pixels") from exc
+        # Some shipped BLP mipmaps omit or truncate the final EOI marker.
+        # Restore the caller's setting after this decode; no global policy
+        # change is needed for the rest of the process.
+        previous = ImageFile.LOAD_TRUNCATED_IMAGES
+        ImageFile.LOAD_TRUNCATED_IMAGES = True
+        try:
+            image = Image.open(io.BytesIO(self.jpeg_bytes(level)))
+            if image.mode == "CMYK":
+                cyan, magenta, yellow, key = image.split()
+                image = Image.merge("CMYK", (yellow, magenta, cyan, key))
+            image = image.convert("RGBA")
+            return image.width, image.height, image.tobytes()
+        finally:
+            ImageFile.LOAD_TRUNCATED_IMAGES = previous
 
     def _decode_bgra(self, chunk: bytes, w: int, h: int) -> bytearray:
         out = bytearray(w * h * 4)
@@ -417,7 +445,7 @@ class Blp:
         return (r, g, b, a)
 
     def png_bytes(self, level: int = 0) -> bytes:
-        """Encode a level as a PNG (classic flavours only)."""
+        """Encode a level as a PNG (JPEG flavour needs Pillow)."""
         w, h, rgba = self.rgba(level)
         return encode_png(w, h, bytes(rgba))
 

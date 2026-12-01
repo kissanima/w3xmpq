@@ -303,9 +303,8 @@ class ArchiveView(QWidget):
             self.preview.setFocus()
             self.status.emit(
                 "Previewing %s (%s)"
-                % (filetypes.display_name(e),
-                   filetypes.detect(e.get("name"),
-                                    e.get("data") or b"").label))
+                % (filetypes.display_name_cached(e),
+                   filetypes.detect_cached(e).label))
 
     def _table_menu(self, pos):
         menu = QMenu(self)
@@ -316,7 +315,7 @@ class ArchiveView(QWidget):
         menu.addAction("Save as\u2026", lambda: self.save_preview(e))
         menu.addSeparator()
         menu.addAction("Copy name", lambda: QGuiApplication.clipboard()
-                       .setText(filetypes.display_name(e or {})))
+                       .setText(filetypes.display_name_cached(e or {})))
         menu.addSeparator()
         adv = menu.addAction("Advanced columns")
         adv.setCheckable(True)
@@ -476,8 +475,7 @@ class ArchiveView(QWidget):
                 archived_size=e["archived_size"], flags=e["flags"],
                 status=e["status"], name_source=e.get("name_source"),
                 key_method=e.get("key_method"), sha256=e.get("sha256"),
-                detected_type=filetypes.detect(
-                    e.get("name"), e.get("data") or b"").key))
+                detected_type=filetypes.detect_cached(e).key))
         return rows
 
     def _write_table(self, path):

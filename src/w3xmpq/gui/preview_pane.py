@@ -9,7 +9,7 @@ inline search row.  Textures still render as images; the Text/Hex switch
 lets you inspect their raw bytes without leaving the pane.
 """
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import (QFont, QImage, QKeySequence, QPixmap, QShortcut,
                            QTextCursor, QTextDocument)
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel,
@@ -17,9 +17,11 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel,
                                QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
+import hashlib
+from collections import OrderedDict
+
 from ..core import filetypes
 from ..core.blp import open_blp
-from ..core.mdx2fbx import pack_member
 from . import theme
 from .jass_highlight import JassHighlighter, is_jass
 from .model_preview_data import (Mdx2FbxError, build_preview_mesh,
@@ -30,6 +32,7 @@ TEXT_EXT = (".j", ".txt", ".ai", ".md", ".csv", ".json", ".xml", ".ini",
             ".wct", ".wtg", ".slk", ".wts")
 HEX_PREVIEW_LIMIT = 8 * 1024
 TEXT_PREVIEW_LIMIT = 200 * 1024
+PREVIEW_CACHE_MAX = 8
 
 
 class FindEdit(QLineEdit):
@@ -93,9 +96,13 @@ class PreviewPane(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.entry = None
-        self._text = ""
-        self._hex = ""
+        self._text = None
+        self._hex = None
         self._mode = "text"
+        self._preview_message = ""
+        self._load_token = 0
+        self._image_cache = OrderedDict()
+        self._mesh_cache = OrderedDict()
         self._model_mesh = empty_preview_mesh()
         self._model_name = ""
         self._model_data = b""
@@ -256,12 +263,23 @@ class PreviewPane(QWidget):
 
         self.model_view = ModelView()
         self.preview_stack.addWidget(self.model_view)
+
+        self.loading_page = QWidget()
+        loading_layout = QVBoxLayout(self.loading_page)
+        self.loading_label = QLabel("Loading model\u2026")
+        theme.set_role(self.loading_label, "headline")
+        self.loading_label.setAlignment(Qt.AlignCenter)
+        loading_layout.addWidget(self.loading_label)
+        self.preview_stack.addWidget(self.loading_page)
+
         layout.addWidget(self.preview_stack, 1)
 
     # ------------------------------------------------------------ entry
     def clear(self):
+        self._load_token += 1
         self.entry = None
-        self._text = self._hex = ""
+        self._text = self._hex = None
+        self._preview_message = ""
         self._model_mesh = empty_preview_mesh()
         self._model_name = ""
         self._model_data = b""
@@ -283,30 +301,41 @@ class PreviewPane(QWidget):
                 entry.get("data") is None:
             self.clear()
             return
+        self._load_token += 1
         self.entry = entry
         name = entry.get("name")
         data = entry["data"] or b""
-        kind = filetypes.detect(name, data)
-        self.name_label.setText(filetypes.display_name(entry))
+        kind = filetypes.detect_cached(entry)
+        self.name_label.setText(filetypes.display_name_cached(entry))
         self.name_label.setToolTip(name or filetypes.entry_name(entry))
         self.type_label.setText("%s %s" % (kind.label, kind.ext))
-        self._text = preview_text(name, data)
-        self._hex = hex_text(data)
-        # Single-click routing: models open on the 3D page, textures on the
-        # image page, everything else on text. Text/Hex stay one click away.
+        # Text/Hex buffers are built only if the user opens those pages.
+        self._text = None
+        self._hex = None
+        self._preview_message = ""
+        # Single-click routing: models open on the 3D page (after a visible
+        # loading state), textures on the image page, everything else on text.
         if kind.key == "model" and data[:4] == b"MDLX":
-            self._model_name = name
-            self._model_data = data
-            self._show_model(name, data)
-        else:
-            self._model_mesh = empty_preview_mesh()
-            self.model_view.clear()
-            self._show_model_controls(False)
-            if kind.key == "texture" and self._show_image(name, data):
+            self._queue_model(name, data)
+            return
+        self._model_mesh = empty_preview_mesh()
+        self.model_view.clear()
+        self._show_model_controls(False)
+        if kind.key == "texture":
+            if self._show_image(name, data):
+                self._detach_highlighter()
+                return
+            self._show_text_page()
+            if self._preview_message:
+                # Keep the decode failure visible.  Rendering the normal
+                # Text/Hex page here would overwrite it with a hex dump.
+                self.preview.setPlainText(self._preview_message)
                 self._detach_highlighter()
             else:
-                self._show_text_page()
                 self._render_mode()
+            return
+        self._show_text_page()
+        self._render_mode()
 
     def set_mode(self, mode):
         """Manual Model/Text/Hex switch."""
@@ -334,7 +363,18 @@ class PreviewPane(QWidget):
     def mode(self):
         return self._mode
 
+    def _ensure_text_buffers(self):
+        if self.entry is None:
+            self._text = self._hex = ""
+            return
+        if self._text is None or self._hex is None:
+            name = self.entry.get("name")
+            data = self.entry.get("data") or b""
+            self._text = preview_text(name, data)
+            self._hex = hex_text(data)
+
     def _render_mode(self):
+        self._ensure_text_buffers()
         text = self._hex if self._mode == "hex" else self._text
         self.preview.setPlainText(text)
         self._apply_highlighter(self._mode == "text" and
@@ -350,6 +390,31 @@ class PreviewPane(QWidget):
         for button in self._model_controls:
             button.setVisible(bool(visible))
 
+    def _queue_model(self, name, data, index=0):
+        """Show a loading page, then build the mesh on the next event tick."""
+        self._load_token += 1
+        token = self._load_token
+        self._model_name = name
+        self._model_data = data
+        self._show_model_controls(False)
+        self.loading_label.setText("Loading %s\u2026"
+                                   % (name or "model"))
+        self.preview_stack.setCurrentIndex(3)
+        # Paint the loading page now; the mesh build runs on the next event
+        # tick so a slow model cannot freeze the click that selected it.
+        self.loading_page.repaint()
+        QTimer.singleShot(0, lambda: self._finish_model_load(
+            token, name, data, index))
+
+    def _finish_model_load(self, token, name, data, index):
+        if token != self._load_token:
+            return
+        try:
+            self._show_model(name, data, index)
+        finally:
+            if token == self._load_token:
+                self.loading_label.setText("Loading model\u2026")
+
     def _step_model(self, delta):
         """Move within a concatenated MDX pack, keeping the same entry."""
         if not self._model_data:
@@ -358,7 +423,7 @@ class PreviewPane(QWidget):
         index = int(self._model_mesh.get("pack_index", 0)) + delta
         if count <= 1 or not 0 <= index < count:
             return
-        self._show_model(self._model_name, self._model_data, index)
+        self._queue_model(self._model_name, self._model_data, index)
 
     def _export_entry(self):
         """The selected pack member, or the raw entry for a single model."""
@@ -373,17 +438,32 @@ class PreviewPane(QWidget):
 
     def _show_model(self, name, data, index=0):
         """Build and show one bounded static preview from MDX bytes."""
+        key = (hashlib.sha256(data).hexdigest(), int(index))
         try:
-            mesh = build_preview_mesh(data, model_index=index)
-            blob, _count, _start, _end = pack_member(data, index)
+            mesh = self._mesh_cache.get(key)
+            if mesh is None:
+                mesh = build_preview_mesh(data, model_index=index)
+                self._mesh_cache[key] = mesh
+                if len(self._mesh_cache) > PREVIEW_CACHE_MAX:
+                    self._mesh_cache.popitem(last=False)
+            else:
+                self._mesh_cache.move_to_end(key)
+            pack_count = int(mesh.get("pack_count", 1))
+            if pack_count > 1:
+                start = int(mesh.get("pack_offset", 0))
+                size = int(mesh.get("pack_bytes", 0))
+                blob = data[start:start + size]
+            else:
+                blob = data
         except (Mdx2FbxError, ValueError, OSError) as exc:
             self._model_mesh = empty_preview_mesh()
             self._model_blob = b""
+            self._preview_message = "Could not render %s:\n%s" % (
+                name or "model", exc)
             self.model_view.clear()
             self._show_model_controls(False)
             self._show_text_page()
-            self.preview.setPlainText("Could not render %s:\n%s"
-                                      % (name or "model", exc))
+            self.preview.setPlainText(self._preview_message)
             self.status.emit("Could not render model: %s" % exc)
             return False
         self._model_mesh = mesh
@@ -403,7 +483,8 @@ class PreviewPane(QWidget):
             self.pack_label.setText("%d/%d" % (pack_index + 1, pack_count))
         self.preview_stack.setCurrentIndex(2)
         self._detach_highlighter()
-        kind = filetypes.detect(name, data)
+        entry = self.entry or {"name": name, "data": data}
+        kind = filetypes.detect_cached(entry)
         detail = "%s %s · %d geoset(s), %d tris" % (
             kind.label, kind.ext, mesh["included_geosets"],
             mesh["triangle_count"])
@@ -415,49 +496,56 @@ class PreviewPane(QWidget):
             note += "; export truncated by limits"
         if pack_count > 1:
             note += "; exporting this pack member only"
-        self.status.emit("%s — %s" % (filetypes.display_name(self.entry),
+        self.status.emit("%s — %s" % (filetypes.display_name_cached(entry),
                                       note))
         return True
 
     def _show_image(self, name, data):
-        mip = None
+        key = hashlib.sha256(data).hexdigest()
+        cached = self._image_cache.get(key)
+        if cached is not None:
+            pixmap, note = cached
+            self._image_cache.move_to_end(key)
+            self.image_label.setPixmap(pixmap)
+            self.preview_stack.setCurrentIndex(1)
+            entry = self.entry or {"name": name, "data": data}
+            self.status.emit("%s \u2014 %s"
+                             % (filetypes.display_name_cached(entry), note))
+            return True
         blp = None
         try:
             if data[:4] in (b"BLP1", b"BLP2"):
                 blp = open_blp(data)
-                if blp.is_jpeg:
-                    image = QImage()
-                    if not image.loadFromData(blp.jpeg_bytes(0)):
-                        raise ValueError("Qt could not decode the JPEG stream")
-                else:
-                    image = QImage.fromData(blp.png_bytes(0))
-                    if image.isNull():
-                        raise ValueError("unsupported BLP encoding")
+                width, height, rgba = blp.rgba(0)
+                image = QImage(rgba, width, height,
+                               QImage.Format_RGBA8888).copy()
+                if image.isNull():
+                    raise ValueError("unsupported BLP encoding")
+                note = "%dx%d %s, %d mipmap level(s)" % (
+                    width, height, blp.kind.upper(), len(blp.mipmaps))
             else:
                 # PNG/JPG/GIF/BMP textures are plain image files.
                 image = QImage.fromData(data)
                 if image.isNull():
                     raise ValueError("unsupported image encoding")
+                note = "%dx%d image" % (image.width(), image.height())
         except Exception as exc:                          # noqa: BLE001
+            self._preview_message = "Could not render %s:\n%s" % (
+                name or "texture", exc)
             self._show_text_page()
-            self.preview.setPlainText("Could not render %s:\n%s"
-                                      % (name or "texture", exc))
+            self.preview.setPlainText(self._preview_message)
+            self.status.emit("Could not render texture: %s" % exc)
             return False
         image = image.convertToFormat(QImage.Format_ARGB32)
         pixmap = QPixmap.fromImage(image)
         self.image_label.setPixmap(pixmap)
         self.preview_stack.setCurrentIndex(1)
-        if blp is not None:
-            mip = blp.mipmaps[0] if blp.mipmaps else None
-        if mip:
-            self.status.emit("%s \u2014 %dx%d %s, %d mipmap level(s)"
-                             % (filetypes.display_name(self.entry),
-                                mip.width, mip.height, blp.kind.upper(),
-                                len(blp.mipmaps)))
-        else:
-            self.status.emit("%s \u2014 %dx%d image"
-                             % (filetypes.display_name(self.entry),
-                                image.width(), image.height()))
+        self._image_cache[key] = (pixmap, note)
+        if len(self._image_cache) > PREVIEW_CACHE_MAX:
+            self._image_cache.popitem(last=False)
+        entry = self.entry or {"name": name, "data": data}
+        self.status.emit("%s \u2014 %s"
+                         % (filetypes.display_name_cached(entry), note))
         return True
 
     # ---------------------------------------------------- highlighting

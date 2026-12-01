@@ -132,13 +132,20 @@ A professional windowed interface built on Qt/PySide6:
 - **Preview pane** (right) — script/text files as text, everything else as
   a hex dump
 - **Texture preview** — `.blp` files are decoded and shown as images,
-  including the JPEG-flavoured textures Warcraft III 1.22+ uses
+  including the JPEG-flavoured textures Warcraft III 1.22+ uses. JPEG pixels
+  use the same Y↔C-corrected RGBA decoder as the PNG export, so loading-screen
+  textures from `War3.mpq` no longer fall back to hex. Decode errors stay
+  visible instead of being replaced by the Text/Hex dump
 - **Static 3D model preview** — a **single click** on an `MDLX`/`.mdx` row
-  opens an orbitable, zoomable rest-pose mesh in the preview pane; wireframe,
-  reset-view and **Export FBX** buttons sit in the preview header. No
-  temporary FBX is created just to preview the model. Concatenated model
-  packs such as `T.mpq` in `War3.mpq` open as `1/N` with **◀ Model / Model ▶**
-  navigation; **Export FBX** writes only the selected member
+  shows a loading page, then opens an orbitable, zoomable rest-pose mesh in
+  the preview pane; wireframe, reset-view and **Export FBX** buttons sit in
+  the preview header. No temporary FBX is created just to preview the model.
+  Concatenated model packs such as `T.mpq` in `War3.mpq` open as `1/N` with
+  **◀ Model / Model ▶** navigation; **Export FBX** writes only the selected
+  member
+- **Fast large archives** — file-type detection/display names are memoized
+  per entry, Text/Hex buffers are built only when opened, and texture/model
+  previews use small data-hash LRU caches
 - **JASS syntax highlighting** — keywords, natives, numbers and comments
   are coloured in script previews
 - **Right-click** a file → Preview · Extract selected… · Copy name

@@ -168,6 +168,33 @@ w3xmpq extract War3x.mpq -o slk/ -f "MetaData"
 w3xmpq extract War3x.mpq -o slk/ -f "WorldEditStrings"
 ```
 
+### `w3xmpq.core.blp` — texture pixels
+
+`open_blp(data)` parses BLP1/BLP2; `Blp.jpeg_bytes(level)` reassembles a JPEG
+stream without any third-party dependency. `Blp.rgba(level)` decodes all three
+families to `(width, height, rgba_bytes)`; classic BLPs are pure Python and
+JPEG-flavour BLPs use Pillow only when that path is requested.
+
+JPEG BLPs store four channels in Y, M, C, K order. The decoder swaps Y and C
+before the CMYK→RGB conversion, matching the measured 24 team-colour swatches.
+Some shipped mipmaps truncate the final EOI marker, so decoding temporarily
+enables Pillow's truncated-image loading and restores the prior setting.
+
+```python
+from w3xmpq.core.blp import open_blp
+
+blp = open_blp(data)
+width, height, rgba = blp.rgba(0)     # GUI/image-export path
+jpeg = blp.jpeg_bytes(0)              # dependency-free stream path
+```
+
+### `w3xmpq.core.filetypes` — cached GUI classification
+
+`detect(entry_name, data)`, `display_name(entry)` and `category(entry)` remain
+the plain functions. The GUI uses `detect_cached(entry)`,
+`display_name_cached(entry)` and `category_cached(entry)`, which memoize the
+result on the entry dict because classification is immutable after a scan.
+
 ### `w3xmpq.core.mdx2fbx` — static model export
 
 Converts one Warcraft III `.mdx` to ASCII FBX 7.4 and a JSON sidecar. It is a

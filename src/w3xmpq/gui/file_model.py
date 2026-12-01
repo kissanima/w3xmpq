@@ -72,10 +72,9 @@ def flags_tooltip(flags):
 
 def _cell(entry, key):
     if key == "name":
-        return filetypes.display_name(entry)
+        return filetypes.display_name_cached(entry)
     if key == "type":
-        return filetypes.detect(entry.get("name"),
-                                entry.get("data") or b"").label
+        return filetypes.detect_cached(entry).label
     if key == "size":
         return "{:,}".format(entry.get("size", 0))
     if key == "status":
@@ -95,7 +94,7 @@ def _cell(entry, key):
 
 def _sort_key(entry, key):
     if key == "name":
-        return filetypes.display_name(entry).lower()
+        return filetypes.display_name_cached(entry).lower()
     if key == "type":
         return _cell(entry, "type").lower()
     if key == "size":
@@ -164,7 +163,7 @@ class FileTableModel(QAbstractTableModel):
                     "name not recovered — will be extracted as %s" % \
                     filetypes.entry_name(e)
             if key == "type":
-                k = filetypes.detect(e.get("name"), e.get("data") or b"")
+                k = filetypes.detect_cached(e)
                 return "detected from magic bytes (%s)" % k.ext
             if key == "status":
                 return "recovered" if not filetypes.is_failed(e) else \
@@ -227,7 +226,7 @@ class FileFilterProxy(QSortFilterProxyModel):
                 return False
         if self.text:
             if self.text not in name.lower() and \
-                    self.text not in filetypes.display_name(e).lower():
+                    self.text not in filetypes.display_name_cached(e).lower():
                 return False
         cat = self.category
         if cat == "unnamed":
@@ -236,7 +235,7 @@ class FileFilterProxy(QSortFilterProxyModel):
             return filetypes.is_failed(e)
         if cat == "encrypted":
             return filetypes.is_encrypted(e)
-        if cat != "all" and filetypes.category(e) != cat:
+        if cat != "all" and filetypes.category_cached(e) != cat:
             return False
         return True
 
@@ -387,7 +386,7 @@ class FileTable(QTableView):
                 result["failed"] += 1
             if filetypes.is_encrypted(e):
                 result["encrypted"] += 1
-            cat = filetypes.category(e)
+            cat = filetypes.category_cached(e)
             if cat in result:
                 result[cat] += 1
         return result

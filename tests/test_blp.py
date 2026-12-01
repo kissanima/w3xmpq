@@ -1,5 +1,6 @@
 """Tests for the BLP texture decoder."""
 
+import importlib.util
 import os
 import struct
 import unittest
@@ -221,6 +222,35 @@ class TestRealBlpFiles(unittest.TestCase):
             with open(out, "rb") as fh:
                 blob = fh.read()
             self.assertTrue(blob.startswith(b"\x89PNG\r\n\x1a\n"))
+
+
+@unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow not installed")
+class TestJpegBlpRgba(unittest.TestCase):
+    """JPEG-flavour BLPs decode to RGBA for the GUI image preview."""
+
+    def test_real_jpeg_blp_decodes_to_rgba(self):
+        files = TestRealBlpFiles()._find_blps()
+        if not files:
+            self.skipTest("no .blp files in the Warcraft III folder")
+        with open(files[0], "rb") as fh:
+            blp = Blp(fh.read())
+        self.assertTrue(blp.is_jpeg)
+        width, height, rgba = blp.rgba(0)
+        self.assertGreater(width, 0)
+        self.assertGreater(height, 0)
+        self.assertEqual(len(rgba), width * height * 4)
+        self.assertTrue(any(rgba))
+
+    def test_truncated_image_policy_is_restored(self):
+        from PIL import ImageFile
+        files = TestRealBlpFiles()._find_blps()
+        if not files:
+            self.skipTest("no .blp files in the Warcraft III folder")
+        with open(files[0], "rb") as fh:
+            blp = Blp(fh.read())
+        previous = ImageFile.LOAD_TRUNCATED_IMAGES
+        blp.rgba(0)
+        self.assertEqual(ImageFile.LOAD_TRUNCATED_IMAGES, previous)
 
 
 if __name__ == "__main__":

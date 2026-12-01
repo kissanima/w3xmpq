@@ -98,10 +98,14 @@ reject it outright, which is why most tools simply say "unsupported
 format" for these files. Convert CMYK → RGB and the picture comes out
 perfectly: the loading screens, the minimaps, the icons.
 
-Qt's JPEG plugin *does* accept it (it decodes to `Format_CMYK8888`),
-which is what the `w3xmpq` GUI uses. The CLI writes the reconstructed
-stream straight to a `.jpg` file, or converts it to PNG when Pillow is
-installed.
+Qt's JPEG plugin can decode some of these streams, but not every shipped
+one — for example `UI\Glues\Loading\Multiplayer\Loading-BotLeft.blp`
+falls back to a hex dump when handed to `QImage` directly. The `w3xmpq`
+GUI therefore calls `Blp.rgba()` for **all** BLPs: Pillow decodes the
+JPEG with the measured Y↔C correction, and tolerant loading handles
+mipmaps whose final EOI marker is truncated. The CLI still writes the
+reconstructed stream straight to a `.jpg` file; PNG also uses this shared
+RGBA path when Pillow is installed.
 
 ## Mipmaps
 
@@ -127,6 +131,7 @@ from w3xmpq.core.blp import open_blp
 
 blp = open_blp(data)
 print(blp.kind, blp.width, blp.height, len(blp.mipmaps))
-blob = blp.jpeg_bytes(0)      # a valid JPEG stream
-png = blp.png_bytes(0)        # PNG for the classic formats
+blob = blp.jpeg_bytes(0)      # a valid JPEG stream (no Pillow needed)
+width, height, rgba = blp.rgba(0)   # RGBA for every family
+png = blp.png_bytes(0)        # PNG for every family
 ```

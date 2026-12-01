@@ -14,9 +14,10 @@ signature matches.
 
 from collections import namedtuple
 
-__all__ = ["FileKind", "KINDS", "CATEGORIES", "detect", "sniff_ext",
-           "display_name", "entry_name", "is_named", "is_encrypted",
-           "is_failed", "category", "MAGICS", "EXT_KINDS"]
+__all__ = ["FileKind", "KINDS", "CATEGORIES", "detect", "detect_cached",
+           "sniff_ext", "display_name", "display_name_cached", "entry_name",
+           "is_named", "is_encrypted", "is_failed", "category",
+           "category_cached", "MAGICS", "EXT_KINDS"]
 
 FileKind = namedtuple("FileKind", "key label ext")
 
@@ -196,6 +197,37 @@ _CATEGORY_ALIAS = {
 def category(entry):
     """Filter-chip family for an entry: one of :data:`CATEGORIES`."""
     kind = detect(entry.get("name"), entry.get("data") or b"")
+    if kind.key in CATEGORIES:
+        return kind.key
+    return _CATEGORY_ALIAS.get(kind.key, "other")
+
+
+def detect_cached(entry):
+    """Memoized :func:`detect` for one GUI entry dict.
+
+    The table asks for the kind on every sort, filter and paint. Detection
+    itself is cheap, but repeated calls on thousands of rows are not; the
+    result is immutable and safe to keep on the entry.
+    """
+    kind = entry.get("_kind_cache")
+    if kind is None:
+        kind = detect(entry.get("name"), entry.get("data") or b"")
+        entry["_kind_cache"] = kind
+    return kind
+
+
+def display_name_cached(entry):
+    """Memoized :func:`display_name` for one GUI entry dict."""
+    name = entry.get("_display_name_cache")
+    if name is None:
+        name = display_name(entry)
+        entry["_display_name_cache"] = name
+    return name
+
+
+def category_cached(entry):
+    """Memoized :func:`category`, sharing the cached detected kind."""
+    kind = detect_cached(entry)
     if kind.key in CATEGORIES:
         return kind.key
     return _CATEGORY_ALIAS.get(kind.key, "other")

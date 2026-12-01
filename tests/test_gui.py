@@ -8,6 +8,7 @@ entirely when PySide6 is missing so the non-GUI CI matrix still passes.
 """
 
 import atexit
+import importlib.util
 import itertools
 import json
 import os
@@ -498,6 +499,21 @@ class TestFileTypes(unittest.TestCase):
         self.assertTrue(filetypes.is_encrypted(
             dict(flags=filetypes.FLAG_ENCRYPTED)))
 
+    def test_cached_helpers_reuse_detection(self):
+        from w3xmpq.core import filetypes
+        entry = dict(block=12, name="notes.txt",
+                     data=_make_blp1()[:8], name_source="listfile",
+                     flags=0, status="ok")
+        first = filetypes.detect_cached(entry)
+        second = filetypes.detect_cached(entry)
+        self.assertIs(first, second)
+        self.assertEqual(first.key, "texture")
+        self.assertEqual(filetypes.category_cached(entry), "texture")
+        self.assertEqual(filetypes.display_name_cached(entry),
+                         filetypes.display_name(entry))
+        self.assertIn("_kind_cache", entry)
+        self.assertIn("_display_name_cache", entry)
+
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")
 class TestGuiPreview(unittest.TestCase):
@@ -528,6 +544,10 @@ class TestGuiPreview(unittest.TestCase):
                 return r
         return None
 
+    def _wait_for_model(self, view):
+        """Model pages are deferred so the loading page can paint first."""
+        _wait_until(lambda: view.preview.preview_stack.currentIndex() == 2)
+
     def test_blp_shows_an_image(self):
         win, view = self._open()
         row = self._row_for(view, ".blp")
@@ -537,6 +557,30 @@ class TestGuiPreview(unittest.TestCase):
         pixmap = view.preview.image_label.pixmap()
         self.assertFalse(pixmap.isNull())
         self.assertGreater(pixmap.width(), 0)
+        win.close()
+
+    def test_texture_decode_error_stays_visible(self):
+        win, view = self._open()
+        data = b"BLP1" + b"\x00" * 28
+        entry = dict(block=77, name="broken.blp", size=len(data),
+                     archived_size=len(data), flags=0, status="ok",
+                     sha256=None, data=data)
+        view.preview.set_entry(entry)
+        self.assertEqual(view.preview.preview_stack.currentIndex(), 0)
+        text = view.preview.preview.toPlainText()
+        self.assertIn("Could not render", text)
+        self.assertNotIn("hex dump", text)
+        win.close()
+
+    def test_texture_preview_reuses_decoded_pixmap(self):
+        win, view = self._open()
+        entry = view.table.entry_at(self._row_for(view, ".blp"))
+        pane = view.preview
+        pane.set_entry(entry)
+        self.assertEqual(pane.preview_stack.currentIndex(), 1)
+        pane.set_entry(dict(entry))       # same bytes, different entry dict
+        self.assertEqual(pane.preview_stack.currentIndex(), 1)
+        self.assertEqual(len(pane._image_cache), 1)
         win.close()
 
     def test_text_file_switches_back_to_text(self):
@@ -553,15 +597,25 @@ class TestGuiPreview(unittest.TestCase):
         _wait_until(lambda: view.worker is None)
         row = self._row_for(view, ".mdx")
         self.assertIsNotNone(row, "no .mdx entry in the table")
+        view.table.clearSelection()       # the scan auto-selects the first row
         view.table.selectRow(row)
-        self.assertEqual(view.preview.preview_stack.currentIndex(), 2)
+        self.assertEqual(view.preview.preview_stack.currentIndex(), 3)
+        self.assertIn("Loading", view.preview.loading_label.text())
+        self._wait_for_model(view)
         self.assertTrue(view.preview.model_btn.isChecked())
         self.assertEqual(view.preview.model_view.mesh['included_geosets'], 1)
         self.assertEqual(view.preview.model_view.mesh['triangle_count'], 2)
+        self.assertIsNone(view.preview._text)
         view.preview.set_mode("text")
+        self.assertIsNotNone(view.preview._text)
         self.assertEqual(view.preview.preview_stack.currentIndex(), 0)
         view.preview.set_mode("model")
         self.assertEqual(view.preview.preview_stack.currentIndex(), 2)
+        entry = view.table.entry_at(row)
+        self.assertEqual(len(view.preview._mesh_cache), 1)
+        view.preview.set_entry(dict(entry))
+        self._wait_for_model(view)
+        self.assertEqual(len(view.preview._mesh_cache), 1)
         win.close()
 
     def test_mdx_pack_shows_navigation_and_exports_selected_member(self):
@@ -570,12 +624,16 @@ class TestGuiPreview(unittest.TestCase):
         _wait_until(lambda: view.worker is None)
         row = self._row_for(view, ".mdx")
         self.assertIsNotNone(row, "no .mdx entry in the pack archive")
+        view.table.clearSelection()       # the scan auto-selects the first row
         view.table.selectRow(row)
+        self.assertEqual(view.preview.preview_stack.currentIndex(), 3)
+        self._wait_for_model(view)
         self.assertFalse(view.preview.next_model_btn.isHidden())
         self.assertEqual(view.preview.pack_label.text(), "1/2")
         self.assertEqual(view.preview._model_mesh['pack_count'], 2)
         view.preview.next_model_btn.click()
-        self.assertEqual(view.preview.pack_label.text(), "2/2")
+        self.assertEqual(view.preview.preview_stack.currentIndex(), 3)
+        _wait_until(lambda: view.preview.pack_label.text() == "2/2")
         self.assertEqual(view.preview._model_mesh['pack_index'], 1)
         exported = view.preview._export_entry()
         self.assertEqual(len(exported['data']),
@@ -619,6 +677,9 @@ class TestGuiPreview(unittest.TestCase):
             self.skipTest("no Warcraft III .blp files found")
         with open(path, "rb") as fh:
             data = fh.read()
+        if data[:4] == b"BLP1" and data[0xA0:0xA2] == b"\xff\xd8" \
+                and not importlib.util.find_spec("PIL"):
+            self.skipTest("JPEG BLP preview needs Pillow")
         win, view = self._open()
         entry = dict(block=0, name="texture.blp", size=len(data),
                      archived_size=len(data), flags=0, status="ok",

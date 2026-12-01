@@ -26,10 +26,27 @@
   `glDrawArrays`. Verified visually with a real Footman and a MooMoo
   `model_022.mdx` selection.
 
+### Fixed — JPEG BLP preview
+- Clicking a JPEG-flavour BLP in an MPQ/map now shows the texture instead of
+  a hex dump. `Blp.rgba()` decodes JPEG BLPs through Pillow with the measured
+  Y↔C swap and tolerant reading for shipped mipmaps with a truncated EOI
+  marker; the global Pillow truncated-image setting is restored afterwards.
+- Texture decode failures now keep their `Could not render …` message visible
+  instead of being overwritten by the Text/Hex renderer.
+
+### Changed — preview loading and GUI performance
+- Selecting a model paints a `Loading <name>…` page, then builds the bounded
+  mesh on the next event tick. Stale selections are ignored by a load token.
+- Immutable file-type detection, display names and categories are cached on
+  each entry; Text/Hex buffers are built only when those pages are opened;
+  decoded pixmaps and mesh buffers use small LRU caches keyed by data hash.
+
 ### Verified
-- 156 tests pass, including concatenated-pack extraction, preview-member
-  selection, GUI navigation/export guards and a source guard pinning the
-  PySide6-compatible GL calls.
+- 161 tests pass, including concatenated-pack extraction, preview-member
+  selection, GUI navigation/export guards, a source guard pinning the
+  PySide6-compatible GL calls, JPEG-BLP RGBA decoding, the loading page,
+  decode-error visibility and preview-cache reuse.
+- The shared `Tools/blp_texture.py` gate also passes: 5 tests.
 
 ### New — GUI redesign (inspector-first)
 - **The verdict is the headline.** A summary strip shows `X / Y blocks
