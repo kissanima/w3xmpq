@@ -41,6 +41,11 @@
   each entry; Text/Hex buffers are built only when those pages are opened;
   decoded pixmaps and mesh buffers use small LRU caches keyed by data hash.
 
+### Changed — README
+- The GitHub landing page is now organised around status, install, quickstart,
+  GUI workflow, the `mdx2fbx` contract and the Python API. Recent local fixes
+  and their commit hashes are collected in one development snapshot table.
+
 ### Verified
 - 161 tests pass, including concatenated-pack extraction, preview-member
   selection, GUI navigation/export guards, a source guard pinning the
