@@ -18,6 +18,17 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from .model_preview_data import empty_preview_mesh
 
+# PySide6's QOpenGLFunctions wrapper exposes the gl* methods but not the GL_
+# enum constants. Keep the standard OpenGL values here so initializeGL() and
+# paintGL() do not abort on a missing Python attribute.
+GL_DEPTH_TEST = 0x0B71
+GL_CULL_FACE = 0x0B44
+GL_COLOR_BUFFER_BIT = 0x00004000
+GL_DEPTH_BUFFER_BIT = 0x00000100
+GL_TRIANGLES = 0x0004
+GL_LINES = 0x0001
+GL_FLOAT = 0x1406
+
 VERTEX_SHADER = """
 attribute vec3 aPosition;
 attribute vec3 aNormal;
@@ -34,6 +45,9 @@ void main()
 """
 
 FRAGMENT_SHADER = """
+#ifdef GL_ES
+precision mediump float;
+#endif
 varying vec3 vNormal;
 varying vec4 vColor;
 void main()
@@ -60,8 +74,9 @@ class ModelView(QOpenGLWidget):
         self._position = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
         self._normal = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
         self._colour = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
-        self._indices = QOpenGLBuffer(QOpenGLBuffer.IndexBuffer)
-        self._wire = QOpenGLBuffer(QOpenGLBuffer.IndexBuffer)
+        self._wire_position = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        self._wire_normal = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        self._wire_colour = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
         self._locations = {}
         self._index_count = 0
         self._wire_count = 0
@@ -118,8 +133,8 @@ class ModelView(QOpenGLWidget):
     def initializeGL(self):
         self._gl = self.context().functions()
         self._gl.glClearColor(0.07, 0.07, 0.08, 1.0)
-        self._gl.glEnable(self._gl.GL_DEPTH_TEST)
-        self._gl.glDisable(self._gl.GL_CULL_FACE)
+        self._gl.glEnable(GL_DEPTH_TEST)
+        self._gl.glDisable(GL_CULL_FACE)
 
         program = QOpenGLShaderProgram(self)
         if not program.addShaderFromSourceCode(QOpenGLShader.Vertex,
@@ -153,16 +168,47 @@ class ModelView(QOpenGLWidget):
         buffer_obj.allocate(data.tobytes(), len(data) * data.itemsize)
         buffer_obj.release()
 
+    @staticmethod
+    def _expand(values, indices, stride):
+        """Expand indexed attributes into draw-array vertices.
+
+        PySide6's QOpenGLFunctions wrapper does not accept a portable pointer
+        argument for glDrawElements, so the bounded preview expands its index
+        list into vertex arrays and uses glDrawArrays instead.
+        """
+        out = []
+        vertex_count = len(values) // stride
+        for value in indices:
+            index = int(value)
+            if 0 <= index < vertex_count:
+                start = index * stride
+                out.extend(values[start:start + stride])
+        return out
+
     def _upload(self):
         if self._program is None:
             return
-        self._upload_buffer(self._position, self.mesh.get("positions", []), "f")
-        self._upload_buffer(self._normal, self.mesh.get("normals", []), "f")
-        self._upload_buffer(self._colour, self.mesh.get("colors", []), "f")
-        self._upload_buffer(self._indices, self.mesh.get("indices", []), "I")
-        self._upload_buffer(self._wire, self.mesh.get("wire_indices", []), "I")
-        self._index_count = len(self.mesh.get("indices", []))
-        self._wire_count = len(self.mesh.get("wire_indices", []))
+        positions = self.mesh.get("positions", [])
+        normals = self.mesh.get("normals", [])
+        colours = self.mesh.get("colors", [])
+        indices = self.mesh.get("indices", [])
+        wire_indices = self.mesh.get("wire_indices", [])
+
+        solid_positions = self._expand(positions, indices, 3)
+        solid_normals = self._expand(normals, indices, 3)
+        solid_colours = self._expand(colours, indices, 4)
+        wire_positions = self._expand(positions, wire_indices, 3)
+        wire_normals = self._expand(normals, wire_indices, 3)
+        wire_colours = self._expand(colours, wire_indices, 4)
+
+        self._upload_buffer(self._position, solid_positions, "f")
+        self._upload_buffer(self._normal, solid_normals, "f")
+        self._upload_buffer(self._colour, solid_colours, "f")
+        self._upload_buffer(self._wire_position, wire_positions, "f")
+        self._upload_buffer(self._wire_normal, wire_normals, "f")
+        self._upload_buffer(self._wire_colour, wire_colours, "f")
+        self._index_count = len(solid_positions) // 3
+        self._wire_count = len(wire_positions) // 3
 
     def _bind_attribute(self, name, buffer_obj, tuple_size):
         location = self._locations.get(name, -1)
@@ -170,7 +216,7 @@ class ModelView(QOpenGLWidget):
             return
         buffer_obj.bind()
         self._program.enableAttributeArray(location)
-        self._program.setAttributeBuffer(location, self._gl.GL_FLOAT, 0,
+        self._program.setAttributeBuffer(location, GL_FLOAT, 0,
                                          tuple_size, 0)
         buffer_obj.release()
 
@@ -181,8 +227,8 @@ class ModelView(QOpenGLWidget):
     def paintGL(self):
         if self._gl is None or self._program is None:
             return
-        self._gl.glClear(self._gl.GL_COLOR_BUFFER_BIT |
-                         self._gl.GL_DEPTH_BUFFER_BIT)
+        self._gl.glClear(GL_COLOR_BUFFER_BIT |
+                         GL_DEPTH_BUFFER_BIT)
 
         width = max(1, self.width())
         height = max(1, self.height())
@@ -201,20 +247,20 @@ class ModelView(QOpenGLWidget):
 
         self._program.bind()
         self._program.setUniformValue("uMvp", projection * view)
-        self._bind_attribute("position", self._position, 3)
-        self._bind_attribute("normal", self._normal, 3)
-        self._bind_attribute("colour", self._colour, 4)
-
         if self.mode == "wire" and self._wire_count:
-            self._wire.bind()
-            self._gl.glDrawElements(self._gl.GL_LINES, self._wire_count,
-                                    self._gl.GL_UNSIGNED_INT, None)
-            self._wire.release()
-        elif self._index_count:
-            self._indices.bind()
-            self._gl.glDrawElements(self._gl.GL_TRIANGLES, self._index_count,
-                                    self._gl.GL_UNSIGNED_INT, None)
-            self._indices.release()
+            position, normal, colour = (self._wire_position,
+                                        self._wire_normal,
+                                        self._wire_colour)
+            primitive, count = GL_LINES, self._wire_count
+        else:
+            position, normal, colour = (self._position, self._normal,
+                                        self._colour)
+            primitive, count = GL_TRIANGLES, self._index_count
+        if count:
+            self._bind_attribute("position", position, 3)
+            self._bind_attribute("normal", normal, 3)
+            self._bind_attribute("colour", colour, 4)
+            self._gl.glDrawArrays(primitive, 0, count)
         self._program.release()
 
     # ------------------------------------------------------------ input

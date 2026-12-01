@@ -17,10 +17,19 @@
 - Real-display single-click model preview could segfault because Qt GL
   buffers were uploaded without a current OpenGL context. Uploads now bind
   and release the context around the buffer work.
+- The preview viewport could stay black even when `initializeGL()` ran.
+  PySide6's `QOpenGLFunctions` wrapper exposes `gl*` methods but no `GL_*`
+  constants, and its `glDrawElements` binding rejects portable pointer
+  arguments, so shader setup/drawing aborted before any triangle was sent.
+  The renderer now uses standard local GL constants, declares ES fragment
+  precision, expands bounded indices into vertex arrays and draws with
+  `glDrawArrays`. Verified visually with a real Footman and a MooMoo
+  `model_022.mdx` selection.
 
 ### Verified
-- 155 tests pass, including concatenated-pack extraction, preview-member
-  selection and GUI navigation/export guards.
+- 156 tests pass, including concatenated-pack extraction, preview-member
+  selection, GUI navigation/export guards and a source guard pinning the
+  PySide6-compatible GL calls.
 
 ### New — GUI redesign (inspector-first)
 - **The verdict is the headline.** A summary strip shows `X / Y blocks

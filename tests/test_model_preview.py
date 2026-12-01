@@ -71,6 +71,20 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertEqual(empty['triangle_count'], 0)
         self.assertEqual(empty['unresolved'], ['bad model'])
 
+    def test_gl_backend_uses_pyside6_compatible_calls(self):
+        path = os.path.abspath(os.path.join(
+            _HERE, '..', 'src', 'w3xmpq', 'gui', 'model_view.py'))
+        with open(path, encoding='utf-8') as handle:
+            source = handle.read()
+        # PySide6's QOpenGLFunctions wrapper has gl* methods but no GL_ constants
+        # and rejects portable pointer arguments for glDrawElements.
+        self.assertIn('#ifdef GL_ES', source)
+        self.assertIn('precision mediump float;', source)
+        self.assertNotIn('self._gl.GL_', source)
+        self.assertIn('def _expand(', source)
+        self.assertIn('glDrawArrays', source)
+        self.assertNotIn('self._gl.glDrawElements(', source)
+
     def test_gl_upload_uses_current_context(self):
         # A real selection runs outside paintGL; uploading without an active
         # context segfaulted on the desktop driver, so pin the bind order.
