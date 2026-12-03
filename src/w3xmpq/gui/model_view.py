@@ -13,11 +13,12 @@ import array
 import math
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QImage, QMatrix4x4, QVector3D
+from PySide6.QtGui import QColor, QImage, QMatrix4x4, QVector3D
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLShader,
                               QOpenGLShaderProgram, QOpenGLTexture)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
+from . import theme
 from .model_preview_data import empty_preview_mesh
 
 # PySide6's QOpenGLFunctions wrapper exposes the gl* methods but not the GL_
@@ -82,6 +83,7 @@ class ModelView(QOpenGLWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.mesh = empty_preview_mesh()
+        self._background = QColor(theme.tokens()["surface"])
         self.mode = "solid"
         self._program = None
         self._gl = None
@@ -116,6 +118,17 @@ class ModelView(QOpenGLWidget):
 
     def sizeHint(self):
         return QSize(360, 260)
+
+    def set_background(self, color):
+        """Use a themed clear colour and repaint so paintGL re-applies it."""
+        self._background = QColor(color)
+        self.update()
+
+    def _apply_background(self):
+        if self._gl is None:
+            return
+        red, green, blue, alpha = self._background.getRgbF()
+        self._gl.glClearColor(red, green, blue, alpha)
 
     # ------------------------------------------------------------- mesh
     def set_mesh(self, mesh, textures=None, reset_camera=True):
@@ -174,7 +187,7 @@ class ModelView(QOpenGLWidget):
     # --------------------------------------------------------------- GL
     def initializeGL(self):
         self._gl = self.context().functions()
-        self._gl.glClearColor(0.07, 0.07, 0.08, 1.0)
+        self._apply_background()
         self._gl.glEnable(GL_DEPTH_TEST)
         self._gl.glDisable(GL_CULL_FACE)
 
@@ -346,6 +359,7 @@ class ModelView(QOpenGLWidget):
     def paintGL(self):
         if self._gl is None or self._program is None:
             return
+        self._apply_background()
         self._gl.glClear(GL_COLOR_BUFFER_BIT |
                          GL_DEPTH_BUFFER_BIT)
 

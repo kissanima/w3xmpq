@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Changed — GUI theme foundation
+- Both palettes now define `accent_hover` plus `info_soft`, `warn_soft` and
+  `danger_soft`, with shared `SP_1`/`SP_2`/`SP_3`/`RADIUS` layout constants.
+  Accent buttons hover to the new accent variant instead of the soft chip
+  background, and have explicit pressed and focus states.
+- Token-driven QSS now covers fields, combo boxes, slim scroll bars, sliders,
+  check boxes, chip hover and a visible accent focus ring. Syntax highlighting
+  and monospace text views use theme tokens and the platform fixed font, so no
+  widget hard-codes a hex colour or Windows-only `Consolas`.
+- The 3D viewport accepts a themed clear colour through `set_background()`;
+  switching themes repaints it with the active `surface` token. This is the
+  first phase of the GUI rework and does not change any layout or archive
+  behaviour.
+
 ### Changed — unresolved texture geosets hidden by default
 - Model previews now hide geosets whose texture reference cannot be decoded,
   plus small team-colour/blend geosets that are effect quads even when their

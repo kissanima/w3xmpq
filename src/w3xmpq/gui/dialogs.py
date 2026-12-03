@@ -8,12 +8,12 @@ useful from the CLI/embedding side and are kept for compatibility.
 
 import os
 
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLineEdit,
                                QPlainTextEdit, QPushButton, QVBoxLayout,
                                QWidget)
 
+from . import theme
 from .workers import FnWorker                            # noqa: F401
 
 ARCHIVE_FILTER = "WC3 maps & MPQ archives (*.w3x *.w3m *.mpq);;All files (*)"
@@ -29,9 +29,7 @@ class TextDialog(QDialog):
         lay = QVBoxLayout(self)
         self.edit = QPlainTextEdit(text)
         self.edit.setReadOnly(True)
-        font = QFont("Consolas")
-        font.setStyleHint(QFont.Monospace)
-        self.edit.setFont(font)
+        self.edit.setFont(theme.fixed_font())
         lay.addWidget(self.edit)
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)

@@ -197,26 +197,16 @@ class JassHighlighter(QSyntaxHighlighter):
     QTextDocument overload, and the highlighter then never runs.
     """
 
-    #: Light-theme colours: (hex, bold, italic).
-    _COLOURS = {
-        "keyword": ("#0b5394", True, False),
-        "native": ("#7a3e9d", False, False),
-        "call": ("#8a5a00", False, False),
-        "comment": ("#1a7f37", False, True),
-        "string": ("#b35900", False, False),
-        "number": ("#0f7b6c", False, False),
-        "preproc": ("#8250df", True, False),
-    }
-
-    #: Dark-theme colours — same hues, lifted for a near-black background.
-    _COLOURS_DARK = {
-        "keyword": ("#7cb7f0", True, False),
-        "native": ("#c99bef", False, False),
-        "call": ("#e0b060", False, False),
-        "comment": ("#7ec699", False, True),
-        "string": ("#f0a35e", False, False),
-        "number": ("#5fd3c0", False, False),
-        "preproc": ("#c4a0ff", True, False),
+    #: Syntax role -> (theme token, bold, italic).  Colour choices stay in
+    #: ``theme.py`` so both palettes remain readable without widget hex.
+    _STYLES = {
+        "keyword": ("accent", True, False),
+        "native": ("diff_del_fg", False, False),
+        "call": ("warn", False, False),
+        "comment": ("success", False, True),
+        "string": ("danger", False, False),
+        "number": ("diff_add_fg", False, False),
+        "preproc": ("info", True, False),
     }
 
     def highlightBlock(self, text: str):                    # noqa: N802
@@ -228,11 +218,10 @@ class JassHighlighter(QSyntaxHighlighter):
         """Format for a role, built on first use (QApplication exists)."""
         fmt = getattr(self, "_f_" + role, None)
         if fmt is None:
-            from .theme import is_dark
-            table = self._COLOURS_DARK if is_dark() else self._COLOURS
-            color, bold, italic = table[role]
+            from .theme import tokens
+            token, bold, italic = self._STYLES[role]
             fmt = QTextCharFormat()
-            fmt.setForeground(QColor(color))
+            fmt.setForeground(QColor(tokens()[token]))
             if bold:
                 fmt.setFontWeight(QFont.Bold)
             if italic:

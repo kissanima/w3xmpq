@@ -10,7 +10,7 @@ lets you inspect their raw bytes without leaving the pane.
 """
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import (QFont, QImage, QKeySequence, QPixmap, QShortcut,
+from PySide6.QtGui import (QColor, QImage, QKeySequence, QPixmap, QShortcut,
                            QTextCursor, QTextDocument)
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QPlainTextEdit, QPushButton,
@@ -279,9 +279,7 @@ class PreviewPane(QWidget):
         self.preview_stack = QStackedWidget()
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
-        font = QFont("Consolas")
-        font.setStyleHint(QFont.Monospace)
-        self.preview.setFont(font)
+        self.preview.setFont(theme.fixed_font())
         self.preview.setPlaceholderText(
             "Select a file to preview it here. Textures render as images; "
             "use Text / Hex to inspect their bytes.")
@@ -942,6 +940,9 @@ class PreviewPane(QWidget):
                   self.find_count, self.play_btn, self.frame_label,
                   self.bone_btn, self.hide_fx_btn):
             theme.repolish(w)
+        if getattr(self, "model_view", None) is not None:
+            self.model_view.set_background(
+                QColor(theme.tokens()["surface"]))
         if self.entry is not None:
             self._apply_highlighter(self._mode == "text" and
                                     is_jass((self.entry or {}).get("name")

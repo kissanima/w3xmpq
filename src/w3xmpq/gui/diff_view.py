@@ -16,7 +16,7 @@ import html
 import os
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPixmap, QTextCursor
+from PySide6.QtGui import QColor, QImage, QPixmap, QTextCursor
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QPushButton, QScrollArea,
                                QSizePolicy, QSplitter, QStackedWidget,
@@ -269,8 +269,7 @@ class DiffView(QWidget):
         labels.addWidget(self.label_b, 1)
         labels.addWidget(self.diff_label)
 
-        font = QFont("Consolas")
-        font.setStyleHint(QFont.Monospace)
+        font = theme.fixed_font()
         self.stack_a, self.pane_a, self.image_a = self._pane(font)
         self.stack_b, self.pane_b, self.image_b = self._pane(font)
         panes = QSplitter()
