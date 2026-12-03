@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Verified — GUI rework gate
+- Added `tests/test_gui_rework_gate.py` for the final acceptance checks: an
+  old v1 saved-layout JSON restores and re-saves as v2, 900×600 keeps every
+  primary action reachable, both themes repaint the archive/model/texture/
+  drawer widgets (including the 3D viewport background), no widget hard-codes
+  a hex colour, and the preview header stays within 360 px.
+
 ### Changed — main window (in progress)
 - Open failures now render an inline `OpenErrorPage` inside the archive tab,
   with Retry and Close tab buttons; the modal critical message box is gone.
