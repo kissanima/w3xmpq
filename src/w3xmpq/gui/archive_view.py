@@ -25,7 +25,7 @@ import re
 from PySide6.QtCore import Qt, QByteArray, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLineEdit, QMenu,
-                               QSplitter, QVBoxLayout, QWidget)
+                               QSplitter, QToolButton, QVBoxLayout, QWidget)
 
 from ..core import filetypes
 from ..core.mdx2fbx import Mdx2FbxError, convert_mdx_to_fbx
@@ -60,6 +60,7 @@ class ArchiveView(QWidget):
         self.current_path = path
         self.current_entries = None
         self.current_folder = None
+        self._folders_visible = None
         self.settings = settings
         self.tasks = tasks or TaskManager(self)
         self._scan_job = None
@@ -115,6 +116,7 @@ class ArchiveView(QWidget):
         self.folders.folder_selected.connect(self.apply_folder_filter)
         self.preview.save_requested.connect(self.save_preview)
         self.preview.model_export_requested.connect(self.export_model)
+        self.preview.multi_export_requested.connect(self.extract_selected)
         self.preview.status.connect(self.status.emit)
         if self.drawer is not None:
             self.drawer.file_requested.connect(self.jump_to)
@@ -126,6 +128,10 @@ class ArchiveView(QWidget):
         self.summary_strip.export_clicked.connect(self.export_table)
         self.summary_strip.safety_clicked.connect(self.safety_scan)
         self.summary_strip.report_clicked.connect(self.report)
+        self.summary_strip.findings_clicked.connect(
+            lambda: self.drawer.open_report() if self.drawer else None)
+        self.summary_strip.open_folder_clicked.connect(
+            self.open_containing_folder)
 
         self.splitter = QSplitter()
         self.splitter.addWidget(self.folders)
@@ -134,21 +140,37 @@ class ArchiveView(QWidget):
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 3)
         self.splitter.setStretchFactor(2, 2)
-        self.splitter.setSizes([180, 470, 450])
+        self.splitter.setSizes([0, 470, 450])
+
+        self.vertical_splitter = QSplitter(Qt.Vertical)
+        self.vertical_splitter.addWidget(self.splitter)
+        if self.drawer is not None:
+            self.vertical_splitter.addWidget(self.drawer)
+        self.vertical_splitter.setStretchFactor(0, 1)
+        self.vertical_splitter.setStretchFactor(1, 0)
+
+        self.folders_btn = QToolButton()
+        self.folders_btn.setText("\u2630")
+        self.folders_btn.setToolTip("Show or hide the folder tree")
+        self.folders_btn.setCheckable(True)
+        theme.set_role(self.folders_btn, "ghost")
+        self.folders_btn.setEnabled(False)
+        self.folders_btn.toggled.connect(self._set_folders_visible)
+        self.folders.setVisible(False)
 
         filter_row = QHBoxLayout()
-        filter_row.setSpacing(8)
+        filter_row.setSpacing(theme.SP_2)
         filter_row.addWidget(self.filter_edit, 1)
         filter_row.addWidget(self.chips, 0)
+        filter_row.addWidget(self.folders_btn, 0)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(7)
+        layout.setContentsMargins(theme.SP_2, theme.SP_2,
+                                  theme.SP_2, theme.SP_2)
+        layout.setSpacing(theme.SP_1)
         layout.addWidget(self.summary_strip)
         layout.addLayout(filter_row)
-        layout.addWidget(self.splitter, 1)
-        if self.drawer is not None:
-            layout.addWidget(self.drawer)
+        layout.addWidget(self.vertical_splitter, 1)
 
     # --------------------------------------------------------- scanning
     def start_scan(self):
@@ -172,6 +194,10 @@ class ArchiveView(QWidget):
         self.current_folder = None
         self.table.load_entries(entries)
         self.folders.load_entries(entries)
+        self.folders_btn.setEnabled(self.folders.has_structure)
+        desired = (self._folders_visible if self._folders_visible is not None
+                   else self.folders.has_structure)
+        self._set_folders_visible(desired)
         self.chips.set_counts(self.table.counts())
         self.preview.clear()
         self.summary_strip.set_metadata(self.current_path)
@@ -219,6 +245,7 @@ class ArchiveView(QWidget):
         self._report, self._safety = report, safety
         self.summary_strip.set_safety(safety)
         self.summary_strip.set_report_available(True)
+        self._update_findings()
         if self.drawer is not None:
             self.drawer.set_report(report)
             self.drawer.set_safety(safety)
@@ -292,8 +319,44 @@ class ArchiveView(QWidget):
         self.status.emit("Not in the archive: %s" % token)
         return False
 
+    # --------------------------------------------------------- folders
+    def _set_folders_visible(self, visible):
+        show = bool(visible) and self.folders.has_structure
+        self.folders_btn.setChecked(show)
+        self.folders.setVisible(show)
+        if show:
+            self.splitter.setSizes([180, 420, 420])
+        else:
+            self.splitter.setSizes([0, 470, 450])
+
+    def _reveal_folder(self, entry):
+        name = (entry or {}).get("name") or ""
+        if "\\" not in name and "/" not in name:
+            self.apply_folder_filter(None)
+            return
+        folder = re.split(r"[\\/]", name)[:-1]
+        path = "\\".join(folder)
+        self.apply_folder_filter(path)
+        item = self.folders.find_folder(path)
+        if item is not None:
+            self.folders.setCurrentItem(item)
+
+    def _update_findings(self):
+        report_findings = len((self._report or {}).get("findings") or [])
+        safety_findings = len((self._safety or {}).get("findings") or [])
+        high = any((f.get("severity") in ("high", "error"))
+                   for f in ((self._report or {}).get("findings") or []))
+        self.summary_strip.set_findings(
+            report_findings + safety_findings, high=high)
+
     # --------------------------------------------------------- preview
     def _preview_selected(self):
+        selected = self.selected_entries()
+        self.summary_strip.set_selection_available(len(selected) > 0)
+        if len(selected) > 1:
+            total = sum(int(e.get("size", 0)) for e in selected)
+            self.preview.set_multi_selection(selected, total)
+            return
         e = self.table.current_entry()
         self.preview.set_entry(e, archive_path=self.current_path)
 
@@ -316,6 +379,10 @@ class ArchiveView(QWidget):
         menu.addSeparator()
         menu.addAction("Copy name", lambda: QGuiApplication.clipboard()
                        .setText(filetypes.display_name_cached(e or {})))
+        menu.addAction("Copy block number", lambda: QGuiApplication.clipboard()
+                       .setText(str((e or {}).get("block", ""))))
+        menu.addAction("Reveal in folder tree",
+                       lambda: self._reveal_folder(e))
         menu.addSeparator()
         adv = menu.addAction("Advanced columns")
         adv.setCheckable(True)
@@ -521,33 +588,51 @@ class ArchiveView(QWidget):
         return True
 
     def layout_state(self):
-        """Remembered per-archive view state."""
-        state = dict(
+        """Remembered per-archive view state (schema v2)."""
+        return dict(
+            v=2,
             splitter=bytes(self.splitter.saveState()).hex(),
+            vertical=bytes(self.vertical_splitter.saveState()).hex(),
             chip=self.chips.current(),
             advanced=self.table.advanced,
+            folders_visible=self.folders.isVisible(),
             drawer=self.drawer.expanded if self.drawer else False,
             drawer_tab=self.drawer.tabs.currentIndex() if self.drawer else 0,
+            drawer_height=self.drawer.height() if self.drawer else 0,
             preview_mode=self.preview.mode,
             find=self.preview.find_btn.isChecked(),
         )
-        return state
+
+    @staticmethod
+    def _byte_array(raw):
+        if isinstance(raw, str):
+            return QByteArray.fromHex(raw.encode("ascii"))
+        if isinstance(raw, QByteArray):
+            return QByteArray(raw)
+        return QByteArray(bytes(raw))
 
     def restore_layout_state(self, state):
         if not isinstance(state, dict):
             return
+        version = int(state.get("v", 1))
         raw = state.get("splitter")
         if raw:
             # QSettings cannot round-trip a raw QByteArray on every Qt
             # build, so layout_state() stores it as hex.  Older sessions
             # may still hold bytes / QByteArray — accept those too.
-            if isinstance(raw, str):
-                state_bytes = QByteArray.fromHex(raw.encode("ascii"))
-            elif isinstance(raw, QByteArray):
-                state_bytes = QByteArray(raw)
-            else:
-                state_bytes = QByteArray(bytes(raw))
-            self.splitter.restoreState(state_bytes)
+            self.splitter.restoreState(self._byte_array(raw))
+        if version >= 2:
+            vertical = state.get("vertical")
+            if vertical:
+                self.vertical_splitter.restoreState(
+                    self._byte_array(vertical))
+            elif state.get("drawer_height") and self.drawer is not None:
+                height = max(80, int(state["drawer_height"]))
+                total = max(height + 200, self.height())
+                self.vertical_splitter.setSizes([total - height, height])
+            if "folders_visible" in state:
+                self._folders_visible = bool(state["folders_visible"])
+                self._set_folders_visible(self._folders_visible)
         chip = state.get("chip")
         if chip:
             self.chips.set_current(chip)
@@ -561,10 +646,11 @@ class ArchiveView(QWidget):
         self.preview.set_find_visible(bool(state.get("find")))
 
     def on_theme_changed(self):
-        for widget in (self.summary_strip, self.chips, self.preview,
-                       self.drawer):
+        for widget in (self.summary_strip, self.chips, self.folders,
+                       self.preview, self.drawer):
             if widget is not None:
                 widget.apply_theme()
+        theme.repolish(self.folders_btn)
         self.table.apply_theme()
 
     def shutdown(self):

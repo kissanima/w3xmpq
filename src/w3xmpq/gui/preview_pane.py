@@ -29,11 +29,21 @@ __all__ = ["PreviewPane", "FindEdit", "preview_text", "hex_text",
            "TEXT_EXT", "HEX_PREVIEW_LIMIT", "TEXT_PREVIEW_LIMIT"]
 
 
+def _human_size(value):
+    size = float(value or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return "%d %s" % (int(size), unit)
+        size /= 1024
+    return "%d B" % int(value or 0)
+
+
 class PreviewPane(QWidget):
     """Header + stacked content pages for one selected archive entry."""
 
     save_requested = Signal(object)
     model_export_requested = Signal(object)
+    multi_export_requested = Signal(object)
     status = Signal(str)
 
     def __init__(self, parent=None, tasks=None, owner=None):
@@ -48,6 +58,7 @@ class PreviewPane(QWidget):
         self._preview_message = ""
         self._image_cache = {}
         self._kind = None
+        self._multi_entries = []
         self._build_ui()
 
     def _build_ui(self):
@@ -153,6 +164,22 @@ class PreviewPane(QWidget):
         self.loading_label.setAlignment(Qt.AlignCenter)
         loading_layout.addWidget(self.loading_label)
         self.preview_stack.addWidget(self.loading_page)
+
+        self.multi_page = QWidget()
+        multi_layout = QVBoxLayout(self.multi_page)
+        self.multi_label = QLabel("")
+        theme.set_role(self.multi_label, "headline")
+        self.multi_label.setAlignment(Qt.AlignCenter)
+        self.multi_btn = QPushButton("Extract files")
+        theme.set_role(self.multi_btn, "accent")
+        self.multi_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.multi_btn.clicked.connect(
+            lambda: self.multi_export_requested.emit(self._multi_entries))
+        multi_layout.addStretch(1)
+        multi_layout.addWidget(self.multi_label)
+        multi_layout.addWidget(self.multi_btn, 0, Qt.AlignCenter)
+        multi_layout.addStretch(1)
+        self.preview_stack.addWidget(self.multi_page)
         layout.addWidget(self.preview_stack, 1)
 
         self.caption_label = QLabel("")
@@ -182,8 +209,25 @@ class PreviewPane(QWidget):
         else:
             self.text_btn.setChecked(True)
 
+    def set_multi_selection(self, entries, total_size=0):
+        """Show a compact summary instead of previewing one of many rows."""
+        self.clear()
+        self._multi_entries = list(entries or [])
+        count = len(self._multi_entries)
+        self.multi_label.setText(
+            "%d files selected\u00b7 %s total"
+            % (count, _human_size(total_size)))
+        self.multi_btn.setText("Extract %d files" % count)
+        self.name_label.setText("%d files selected" % count)
+        self.type_chip.setText("Selection")
+        self.save_btn.setEnabled(False)
+        self.more_btn.setEnabled(False)
+        self.preview_stack.setCurrentIndex(4)
+        self.status.emit("%d files selected" % count)
+
     def clear(self):
         self.entry = None
+        self._multi_entries = []
         self._archive_path = None
         self._text = self._hex = None
         self._preview_message = ""
@@ -191,6 +235,8 @@ class PreviewPane(QWidget):
         self.model.clear()
         self.image.clear()
         self.text.clear()
+        self.save_btn.setEnabled(True)
+        self.more_btn.setEnabled(True)
         self.name_label.setText("No file selected")
         self.name_label.setToolTip("")
         self.type_chip.setText("")
@@ -354,7 +400,8 @@ class PreviewPane(QWidget):
     def apply_theme(self):
         for widget in (self.name_label, self.type_chip, self.caption_label,
                        self.save_btn, self.find_btn, self.copy_btn,
-                       self.export_model_btn, self.more_btn):
+                       self.export_model_btn, self.more_btn,
+                       self.multi_label, self.multi_btn):
             theme.repolish(widget)
         for button in (self.image_btn, self.model_btn,
                        self.text_btn, self.hex_btn):

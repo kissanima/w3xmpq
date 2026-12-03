@@ -16,11 +16,12 @@ makes filtering a large map O(rows) once instead of O(rows) per keystroke
 plus N hide/show calls.
 """
 
-from PySide6.QtCore import (QAbstractTableModel, QModelIndex, Qt, Signal,
-                            QSortFilterProxyModel)
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QHeaderView, QMenu, QTableView,
-                               QAbstractItemView)
+from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QRectF, Qt,
+                            QSortFilterProxyModel, Signal)
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QPainter, QPalette)
+from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QMenu, QStyle,
+                               QStyleOptionViewItem, QStyledItemDelegate,
+                               QTableView)
 
 from ..core import filetypes
 from . import theme
@@ -70,6 +71,91 @@ def flags_tooltip(flags):
                      if flags & bit) or "no known flags set"
 
 
+#: Compact type badge painted in the name column.  Glyphs stay ASCII/simple
+#: Unicode so the system fixed font can draw them on every platform.
+TYPE_GLYPHS = {
+    "script": ("J", "info"),
+    "texture": ("\u25a6", "accent"),
+    "model": ("\u25c8", "success"),
+    "sound": ("\u266a", "warn"),
+    "other": ("\u2022", "muted"),
+}
+
+_ICON_W = 16
+_ICON_H = 14
+_WARN_W = 14
+
+
+class TypeIconDelegate(QStyledItemDelegate):
+    """Paint a token-coloured type badge and failed-block warning in Name."""
+
+    def paint(self, painter, option, index):
+        if index.column() != COL_NAME:
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text = opt.text
+        opt.text = ""
+        super().paint(painter, opt, index)  # selection / alternating row
+        if not text:
+            return
+
+        entry = index.data(ENTRY_ROLE) or {}
+        failed = filetypes.is_failed(entry)
+        tokens = theme.tokens()
+        rect = opt.rect
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        glyph, token = TYPE_GLYPHS.get(filetypes.category_cached(entry),
+                                       TYPE_GLYPHS["other"])
+        badge = QRectF(rect.left() + theme.SP_1,
+                       rect.center().y() - _ICON_H / 2, _ICON_W, _ICON_H)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(tokens["chip_bg"]))
+        painter.drawRoundedRect(badge, 3, 3)
+        painter.setPen(QColor(tokens[token]))
+        badge_font = QFont(opt.font)
+        badge_font.setBold(True)
+        badge_font.setPointSize(max(7, badge_font.pointSize() - 1))
+        painter.setFont(badge_font)
+        painter.drawText(badge, Qt.AlignCenter, glyph)
+
+        text_rect = QRectF(badge.right() + theme.SP_2, rect.top(), 0,
+                           rect.height())
+        right = rect.right() - theme.SP_1
+        if failed:
+            warning = QRectF(right - _WARN_W,
+                             rect.center().y() - _WARN_W / 2,
+                             _WARN_W, _WARN_W)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(tokens["danger_soft"]))
+            painter.drawEllipse(warning)
+            painter.setPen(QColor(tokens["danger"]))
+            painter.drawText(warning, Qt.AlignCenter, "!")
+            right = warning.left() - theme.SP_1
+        text_rect.setWidth(max(0, right - text_rect.left()))
+
+        if opt.state & QStyle.State_Selected:
+            colour = opt.palette.color(QPalette.HighlightedText)
+        else:
+            colour = index.data(Qt.ForegroundRole) or QColor(tokens["text"])
+        painter.setPen(QColor(colour))
+        painter.setFont(opt.font)
+        metrics = QFontMetrics(opt.font)
+        painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft,
+                         metrics.elidedText(text, Qt.ElideRight,
+                                            int(text_rect.width())))
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        hint = super().sizeHint(option, index)
+        if index.column() == COL_NAME:
+            hint.setWidth(hint.width() + _ICON_W + theme.SP_3)
+        return hint
+
+
 def _cell(entry, key):
     if key == "name":
         return filetypes.display_name_cached(entry)
@@ -78,8 +164,10 @@ def _cell(entry, key):
     if key == "size":
         return "{:,}".format(entry.get("size", 0))
     if key == "status":
-        return "\u25cf %s" % ("ok" if not filetypes.is_failed(entry)
-                              else entry.get("status", "FAILED"))
+        # A recovered row has nothing to report; only failed blocks carry
+        # text.  The warning glyph lives in the name column.
+        return "" if not filetypes.is_failed(entry) else \
+            str(entry.get("status", "FAILED"))
     if key == "block":
         return str(entry.get("block", ""))
     if key == "packed":
@@ -272,6 +360,8 @@ class FileTable(QTableView):
         self.setAlternatingRowColors(True)
         self.setSortingEnabled(True)
         self.setWordWrap(False)
+        self.type_delegate = TypeIconDelegate(self)
+        self.setItemDelegateForColumn(COL_NAME, self.type_delegate)
         header = self.horizontalHeader()
         header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
         for col in ADVANCED + (COL_TYPE, COL_SIZE, COL_STATUS):

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Changed — archive view layout
+- `SummaryStrip` is now one compact row: recovery headline/detail/progress,
+  **Extract ▾** (all or selection), **Analyze ▾** (rebuild, export table, open
+  folder) and a **Findings (n)** badge. The old Rebuild/Safety/Report buttons
+  remain as hidden compatibility widgets.
+- The folder tree is toggleable and shows file counts per folder; flat maps
+  hide it and disable the toggle. It now sits in a vertical splitter with the
+  analysis drawer, so drawer height and folder visibility can be remembered.
+  Right-click gained **Copy block number** and **Reveal in folder tree**.
+- The Name column paints a token-coloured type badge and a warning glyph for
+  failed blocks with a `QStyledItemDelegate`; the Status column is blank for
+  recovered rows and only reports actual failures. Folder tree colours now
+  follow theme changes too.
+- Selecting several rows shows a bounded multi-file panel with total size and
+  an **Extract N files** button instead of previewing one arbitrary row.
+- Saved layout state is now schema v2 (`vertical`, `folders_visible`,
+  `preview_mode`, `find`); older v1 dictionaries still restore without error.
+  New `tests/test_archive_layout.py` covers the folder toggle, multi-select
+  panel, v1 migration, delegate painting and status text.
+
 ### Changed — preview pane split
 - `PreviewPane` is now a thin router with a compact one-row header. Text/Hex
   and find logic moved to `text_preview.py`, texture display to

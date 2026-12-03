@@ -310,13 +310,14 @@ class TestGuiSmoke(unittest.TestCase):
         win, view = self._open(self.folders_path)
         tree = view.folders
         root = tree.topLevelItem(0)
-        self.assertEqual(root.text(0), "(all files)")
-        top = {root.child(i).text(0) for i in range(root.childCount())}
+        self.assertTrue(root.text(0).startswith("(all files) ("))
+        top = {root.child(i).text(0).split(" (")[0]
+               for i in range(root.childCount())}
         self.assertIn("Scripts/", top)
         self.assertIn("textures/", top)
         tex = [root.child(i) for i in range(root.childCount())
-               if root.child(i).text(0) == "textures/"][0]
-        self.assertEqual(tex.child(0).text(0), "ui/")
+               if root.child(i).text(0).startswith("textures/")][0]
+        self.assertEqual(tex.child(0).text(0).split(" (")[0], "ui/")
 
         total = view.table.row_count()
         view.apply_folder_filter("textures")
