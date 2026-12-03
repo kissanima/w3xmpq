@@ -12,6 +12,19 @@
   Verified on the real Kobold model: both `Kobold.blp` and `Textures\gutz.blp`
   decode for 7 geosets / 394 triangles.
 
+### Fixed — BLP1 JPEG unit textures
+- Real archived unit textures such as
+  `units\Creeps\KoboldGeomancer\KoboldGeomancer.blp` split their JPEG across
+  three regions: a shared SOI/DQT header, a Huffman-table gap ending in EOI,
+  and a mip payload that begins at its own SOF after padding. The earlier
+  stitch fed a standard decoder the first, blank CMYK image, so unit skins
+  appeared white and the viewport looked like flat blue/green fallback.
+- The decoder now truncates the header at the second SOI, uses the gap tables
+  up to their first EOI, and skips the mip prefix before SOF. Older UI
+  loading-screen BLPs (mip begins directly with the SOF body, all-zero gap)
+  keep the original stitch. The measured YMCK→CMYK correction is unchanged;
+  Kobold Geomancer now decodes as a purple/gold/pink unit texture.
+
 ### New — concatenated MDX model packs
 - Some `War3.mpq` members (for example `T.mpq`) are concatenated `MDLX`
   blobs, not MPQ archives or single models. The preview now detects each
@@ -64,7 +77,8 @@
   and their commit hashes are collected in one development snapshot table.
 
 ### Verified
-- 162 tests pass, including textured model preview, concatenated-pack extraction, preview-member
+- 163 tests pass, including both BLP JPEG layouts, textured model preview,
+  concatenated-pack extraction, preview-member
   selection, GUI navigation/export guards, a source guard pinning the
   PySide6-compatible GL calls, JPEG-BLP RGBA decoding, the loading page,
   decode-error visibility and preview-cache reuse.

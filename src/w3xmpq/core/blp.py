@@ -12,12 +12,13 @@ Three families exist in the wild:
 
 ``BLP1 JPEG`` (Warcraft III 1.22 and newer)
     The interesting one.  Blizzard stores the texture as a *four
-    component* JPEG (CMYK) and — to make the file self-describing —
-    splits the JPEG frame header in two: the ``FF C0`` marker lives at
-    the end of the shared header block, while the frame length and
-    body live at the start of every mipmap.  A decoder therefore has
-    to stitch the two halves back together before handing the result
-    to a JPEG decoder.
+    component* JPEG (CMYK) and distributes its tables across three
+    regions: the shared header after offset ``0x9C``, a continuation
+    gap before the first mipmap, and each mipmap's own ``FF C0`` frame
+    plus scan.  The mipmap begins with padding (or the prior image's
+    ``FF D9``) before ``FF C0``, so a decoder must skip that prefix,
+    drop the gap's trailing EOI, and stitch the three pieces together
+    before handing the result to a JPEG decoder.
 
     .. warning::
        **The four components are stored in the order Y, M, C, K — not
@@ -216,6 +217,25 @@ class Mipmap:
                 % (self.level, self.width, self.height, self.offset, self.size))
 
 
+_SOF_MARKERS = frozenset((
+    0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+    0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF,
+))
+
+
+def _jpeg_scan_start(data):
+    """Offset of the first SOF marker in a mipmap payload.
+
+    WC3 prefixes each mipmap with padding (level 0) or the previous
+    image's ``FF D9`` (later levels).  Feeding those bytes to a JPEG
+    decoder makes it read the wrong image or none at all.
+    """
+    for index in range(len(data) - 1):
+        if data[index] == 0xFF and data[index + 1] in _SOF_MARKERS:
+            return index
+    return 0
+
+
 class Blp:
     """A parsed BLP texture."""
 
@@ -338,10 +358,11 @@ class Blp:
     def jpeg_bytes(self, level: int = 0) -> bytes:
         """Return a valid JPEG stream for `level` (JPEG flavour only).
 
-        The frame header is split in the file: the ``FF C0`` marker
-        closes the shared header block, the frame length and body
-        start every mipmap.  Stitching them back together yields a
-        stream that any standard JPEG decoder accepts.
+        The JPEG tables are split between the shared header and a
+        continuation gap that ends just before the first mipmap.  Each
+        mipmap then starts with padding (or the previous image's EOI)
+        before its own SOF/scan.  Only the payload from SOF onward is
+        usable, so the prefix is removed here.
 
         Note the component-order warning in the module docstring: the
         returned stream carries its four channels in Y, M, C, K order,
@@ -352,7 +373,29 @@ class Blp:
         if level >= len(self.mipmaps):
             raise IndexError("no mipmap level %d" % level)
         m = self.mipmaps[level]
-        return self._jpeg_header + self.data[m.offset:m.offset + m.size]
+        payload = self.data[m.offset:m.offset + m.size]
+        sof_offset = _jpeg_scan_start(payload)
+        payload = payload[sof_offset:]
+        header_end = 0xA0 + len(self._jpeg_header)
+        if level == 0 and sof_offset and m.offset > header_end:
+            gap = self.data[header_end:m.offset]
+            # In this layout the gap completes the Huffman tables and
+            # closes the previous JPEG with EOI.  The older UI texture
+            # layout has an all-zero gap and a mip that begins directly
+            # with the SOF body; it must keep the original stitch.
+            eoi = gap.find(b"\xff\xd9")
+            if eoi >= 0:
+                gap = gap[:eoi]
+                # This layout packs a second JPEG header after the first
+                # SOI/DQT pair.  Its marker would abort a standard JPEG
+                # decoder; the gap that follows completes the first
+                # header's Huffman tables instead.
+                header = self._jpeg_header
+                second_soi = header.find(b"\xff\xd8", 2)
+                if second_soi > 0:
+                    header = header[:second_soi]
+                return header + gap + payload
+        return self._jpeg_header + payload
 
     def rgba(self, level: int = 0):
         """Decode a level to ``(width, height, rgba_bytes)``.

@@ -34,6 +34,21 @@ def _blp1_palettized(width, height, indices, palette):
     return bytes(data) + palette + indices
 
 
+def _blp1_jpeg(header, gap, mip):
+    """Build a BLP1/JPEG with the shared header, table gap and one mip."""
+    data = bytearray(0xA0)
+    data[0:4] = b"BLP1"
+    struct.pack_into("<I", data, 0x04, 0)       # JPEG flavour
+    struct.pack_into("<I", data, 0x08, 8)       # alpha depth
+    struct.pack_into("<I", data, 0x0C, 16)
+    struct.pack_into("<I", data, 0x10, 16)
+    struct.pack_into("<I", data, 0x9C, len(header))
+    offset = 0xA0 + len(header) + len(gap)
+    struct.pack_into("<I", data, 0x1C, offset)
+    struct.pack_into("<I", data, 0x5C, len(mip))
+    return bytes(data) + header + gap + mip
+
+
 def _blp2(encoding, width, height, blocks, alpha=0):
     data = bytearray(0xA0)
     data[0:4] = b"BLP2"
@@ -222,6 +237,20 @@ class TestRealBlpFiles(unittest.TestCase):
             with open(out, "rb") as fh:
                 blob = fh.read()
             self.assertTrue(blob.startswith(b"\x89PNG\r\n\x1a\n"))
+
+
+class TestJpegBlpLayout(unittest.TestCase):
+    """The stitched JPEG must use the table gap and skip mip padding."""
+
+    def test_jpeg_bytes_skips_gap_eoi_and_mip_prefix(self):
+        header = b"\xff\xd8TABLES"
+        gap = b"MORETABLES" + b"\xff\xd9"
+        mip = b"\x00" * 255 + b"\xff\xc0FRAME\xff\xdaSCAN"
+        blp = Blp(_blp1_jpeg(header, gap, mip))
+        expected = header + b"MORETABLES" + b"\xff\xc0FRAME\xff\xdaSCAN"
+        self.assertEqual(blp.jpeg_bytes(0), expected)
+        self.assertNotIn(b"\xff\xd9", blp.jpeg_bytes(0))
+        self.assertNotIn(b"\x00" * 8, blp.jpeg_bytes(0))
 
 
 @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow not installed")
