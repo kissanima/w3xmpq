@@ -95,7 +95,7 @@ class ArchiveView(QWidget):
         self.chips = FilterChips()
         self.folders = FolderTree()
         self.table = FileTable()
-        self.preview = PreviewPane()
+        self.preview = PreviewPane(tasks=self.tasks, owner=self.current_path)
         self.drawer = AnalysisDrawer(self.tasks, owner=self.current_path)
 
         self.filter_edit = QLineEdit()

@@ -123,20 +123,22 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertIn('def update_pose(self, mesh):', source)
 
     def test_animation_controls_are_below_the_viewport(self):
-        path = os.path.abspath(os.path.join(
+        shell_path = os.path.abspath(os.path.join(
             _HERE, '..', 'src', 'w3xmpq', 'gui', 'preview_pane.py'))
-        with open(path, encoding='utf-8') as handle:
+        panel_path = os.path.abspath(os.path.join(
+            _HERE, '..', 'src', 'w3xmpq', 'gui', 'model_panel.py'))
+        with open(shell_path, encoding='utf-8') as handle:
+            shell = handle.read()
+        with open(panel_path, encoding='utf-8') as handle:
             source = handle.read()
-        header = source.split('header = QFrame()', 1)[1].split(
+        header = shell.split('header = QFrame()', 1)[1].split(
             'header.setSizePolicy', 1)[0]
+        for name in ('self.seq_combo', 'self.play_btn', 'self.anim_slider'):
+            self.assertNotIn(name, header)
         bar = source.split('self.anim_bar = QFrame()', 1)[1].split(
             'layout.addWidget(self.anim_bar)', 1)[0]
-        self.assertNotIn('self.seq_combo', header)
-        self.assertNotIn('self.play_btn', header)
-        self.assertNotIn('self.anim_slider', header)
         for name in ('self.seq_combo', 'self.play_btn',
-                     'self.anim_slider', 'self.frame_label',
-                     'self.bone_btn'):
+                     'self.anim_slider', 'self.frame_label'):
             self.assertIn(name, bar)
         self.assertIn('self._animation_controls = (self.anim_bar,', source)
 
@@ -185,17 +187,17 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertEqual(filter_unresolved_textures(
             mesh, {'ok.blp': {}}, hide=False), mesh)
 
-    def test_hide_fx_is_default_in_the_model_header(self):
+    def test_hide_fx_is_default_in_the_floating_toolbar(self):
         path = os.path.abspath(os.path.join(
-            _HERE, '..', 'src', 'w3xmpq', 'gui', 'preview_pane.py'))
+            _HERE, '..', 'src', 'w3xmpq', 'gui', 'model_panel.py'))
         with open(path, encoding='utf-8') as handle:
             source = handle.read()
-        header = source.split('header = QFrame()', 1)[1].split(
-            'header.setSizePolicy', 1)[0]
-        self.assertIn('self.hide_fx_btn = QPushButton("Hide FX")', header)
-        self.assertIn('self.hide_fx_btn.setChecked(True)', header)
-        self.assertIn('self.hide_fx_btn.toggled.connect', header)
-        self.assertIn('self.hide_fx_btn,', header)
+        toolbar = source.split('self.toolbar = QFrame(self)', 1)[1].split(
+            'self.toolbar.raise_()', 1)[0]
+        self.assertIn('self.hide_fx_btn = QPushButton("Hide FX")', toolbar)
+        self.assertIn('self.hide_fx_btn.setChecked(True)', toolbar)
+        self.assertIn('self.hide_fx_btn.toggled.connect', toolbar)
+        self.assertIn('self.hide_fx_btn,', toolbar)
 
 
 if __name__ == '__main__':

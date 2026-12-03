@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Changed — preview pane split
+- `PreviewPane` is now a thin router with a compact one-row header. Text/Hex
+  and find logic moved to `text_preview.py`, texture display to
+  `image_preview.py`, and all MDX state to `model_panel.py`; older public names
+  remain as compatibility properties.
+- The header now shows an elided name, a type-only chip, a segmented mode
+  control with only valid modes, Save and an overflow menu for Find/Copy/Export
+  FBX. Model controls moved to a floating toolbar over the viewport, with the
+  animation strip still below it. Texture pages gained Fit/100% and a
+  token-coloured transparency checkerboard.
+- Mesh building, texture decoding and animation sampling run through the
+  shared TaskManager with stale-token guards and cancellation on selection
+  change. A loading page stays visible while work is queued, so selecting a
+  model never blocks the UI.
+
 ### Changed — findings drawer rework
 - The bottom drawer is now **Findings** with Report and Safety tabs only; the
   duplicated Tasks tab is gone. Completed and active jobs remain available in
