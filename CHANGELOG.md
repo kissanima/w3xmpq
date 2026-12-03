@@ -14,6 +14,13 @@
   indices still raise `Mdx2FbxError` rather than guessing a boundary.
 
 ### Fixed
+- `mdx2fbx` ASCII arrays now use FBX continuation lines (`a:` once, then
+  unindented comma-terminated rows). Browser loaders such as three.js had
+  kept only the final row and produced a tiny mesh; the full vertex/index
+  arrays are now preserved.
+- Texture/Video nodes now emit `FileName`, `Filename` and `RelativeFilename`
+  external-reference fields and no fake `Content` payload. three.js no longer
+  throws in `parseImage`; referenced BLP/PNG files stay external.
 - Real-display single-click model preview could segfault because Qt GL
   buffers were uploaded without a current OpenGL context. Uploads now bind
   and release the context around the buffer work.

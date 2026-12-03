@@ -192,8 +192,10 @@ Dark theme:
 
 `mdx2fbx` exports **rest-pose geometry only**: vertices, normals, the first UV
 set, texture path references and per-geoset materials. It writes ASCII FBX 7.4,
-which Unity's native importer accepts without extra packages. Every run writes
-a `<out>.fbx.json` sidecar unless `--no-sidecar` is given.
+which Unity's native importer accepts without extra packages. Array rows and
+external texture references also parse in browser loaders such as three.js;
+BLP/PNG pixels are not embedded. Every run writes a `<out>.fbx.json` sidecar
+unless `--no-sidecar` is given.
 
 ```bash
 # Loose file

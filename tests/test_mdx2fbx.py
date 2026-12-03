@@ -16,7 +16,8 @@ sys.path.insert(0, _SRC)
 sys.path.insert(0, os.path.join(_HERE, 'fixtures'))
 
 import gen_synth  # noqa: E402
-from w3xmpq.core.mdx2fbx import (Mdx2FbxError, convert_mdx_to_fbx,  # noqa: E402
+from w3xmpq.core.mdx2fbx import (Mdx2FbxError, _array,  # noqa: E402
+                                 convert_mdx_to_fbx,
                                  extract, extract_pack_member,
                                  model_spans, normalise_member, pack_member,
                                  read_archive_member, write_fbx)
@@ -131,6 +132,10 @@ class TestMdx2Fbx(unittest.TestCase):
         self.assertIn('LayerElementNormal: 0', text)
         self.assertIn('LayerElementUV: 0', text)
         self.assertIn('Textures/test.blp', text)
+        self.assertIn('FileName: "Textures/test.blp"', text)
+        self.assertIn('Filename: "Textures/test.blp"', text)
+        self.assertIn('RelativeFilename: "Textures/test.blp"', text)
+        self.assertNotIn('\t\tContent:', text)
         self.assertIn('Connections:  {', text)
 
     def test_texture_map_and_sidecar_are_deterministic(self):
@@ -169,6 +174,14 @@ class TestMdx2Fbx(unittest.TestCase):
                          'Units\\Foo\\Foo.mdx')
         with self.assertRaises(Mdx2FbxError):
             normalise_member('../Foo.mdx')
+
+    def test_array_uses_ascii_fbx_continuation_lines(self):
+        lines = []
+        _array(lines, "Vertices", list(range(15)), "\t\t", integer=True)
+        text = "\n".join(lines)
+        self.assertEqual(text.count("a:"), 1)
+        self.assertIn("\t\ta: 0,1,2,3,4,5,6,7,8,9,10,11,", text)
+        self.assertIn("\n12,13,14\n", text)
 
     def test_archive_member_and_cli_json(self):
         with tempfile.TemporaryDirectory() as tmp:

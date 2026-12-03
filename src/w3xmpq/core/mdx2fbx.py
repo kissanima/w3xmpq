@@ -587,10 +587,16 @@ def _array(lines, name, values, indent, integer=False):
     values = list(values)
     fmt = _integer if integer else _number
     lines.append("%s%s: *%d {" % (indent, name, len(values)))
-    for start in range(0, len(values), 12):
-        chunk = values[start:start + 12]
-        lines.append("%s\ta: %s"
-                     % (indent, ",".join(fmt(value) for value in chunk)))
+    chunks = [[fmt(value) for value in values[start:start + 12]]
+              for start in range(0, len(values), 12)]
+    for index, chunk in enumerate(chunks):
+        suffix = "," if index < len(chunks) - 1 else ""
+        if index == 0:
+            lines.append("%s\ta: %s%s" % (indent, ",".join(chunk), suffix))
+        else:
+            # ASCII FBX continuation lines are unindented and have no `a:`
+            # prefix. three.js joins them while the previous line ends ','.
+            lines.append("%s%s" % (",".join(chunk), suffix))
     lines.append("%s}" % indent)
 
 
@@ -733,6 +739,12 @@ def write_fbx(plan, texture_map=None):
         lines.append("\t\tProperties70:  {")
         lines.append('\t\t\tP: "UVSet", "Vector4D", "", "", "UVMap"')
         lines.append("\t\t}")
+        # Browser FBX loaders (three.js FBXLoader) read FileName on Texture
+        # nodes and Filename/RelativeFilename on Video nodes. A non-empty
+        # Content field is interpreted as embedded image bytes, so external
+        # BLP/PNG references must not set it.
+        lines.append("\t\tFileName: %s" % _quote(path))
+        lines.append("\t\tRelativeFilename: %s" % _quote(path))
         lines.append("\t\tMedia: %d" % video_id)
         lines.append("\t}")
         lines.append("\tVideo: %d, %s, \"\" {"
@@ -743,7 +755,8 @@ def write_fbx(plan, texture_map=None):
         lines.append('\t\t\tP: "Path", "Path", "FileName", "U",%s'
                      % _quote(path))
         lines.append("\t\t}")
-        lines.append("\t\tContent: %s" % _quote(path))
+        lines.append("\t\tFilename: %s" % _quote(path))
+        lines.append("\t\tRelativeFilename: %s" % _quote(path))
         lines.append("\t}")
 
     lines.append("}")
