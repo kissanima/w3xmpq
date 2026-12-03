@@ -569,7 +569,14 @@ class ArchiveView(QWidget):
 
     def shutdown(self):
         """Cancel this tab's jobs before the widget is destroyed."""
+        if self.drawer is not None:
+            self.drawer.shutdown()
         if self.tasks is not None:
+            for job in self.tasks.jobs_for(self.current_path):
+                # A worker that finishes between cancel() and destruction
+                # must not deliver its result into deleted Qt widgets.
+                job.on_done = None
+                job.on_failed = None
             self.tasks.cancel_owner(self.current_path)
 
     # ---------------------------------------------------- compatibility

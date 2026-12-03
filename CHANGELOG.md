@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed — findings drawer rework
+- The bottom drawer is now **Findings** with Report and Safety tabs only; the
+  duplicated Tasks tab is gone. Completed and active jobs remain available in
+  a new details popover on the status-bar TaskBar, with cancel actions.
+- Report and Safety findings render through one structured row/card engine.
+  Each finding has a severity chip, title, one-line summary and a collapsed
+  detail that expands on click; file and block references stay clickable.
+- The verdict and script name are no longer double-escaped: raw text is stored
+  in structured rows and HTML-escaped once at render time. Unnamed blocks show
+  the first 20 with a **Show all (N)** button, and each tab has **Copy as text**.
+- Tab shutdown now disconnects drawer callbacks and clears job callbacks so
+  closing a tab mid-scan no longer delivers results into deleted widgets.
+
 ### Changed — GUI theme foundation
 - Both palettes now define `accent_hover` plus `info_soft`, `warn_soft` and
   `danger_soft`, with shared `SP_1`/`SP_2`/`SP_3`/`RADIUS` layout constants.

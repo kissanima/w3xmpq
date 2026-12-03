@@ -5,16 +5,17 @@ The old UI kept a single ``self.worker``: starting anything while a task
 ran popped "A task is running", and *every* action was disabled.  Here a
 :class:`TaskManager` owns any number of QThread workers.  Each gets a row
 in the :class:`TaskBar` (progress + cancel), the window stays usable, and
-finished jobs stay listed in the analysis drawer's Tasks tab.
+finished jobs stay available in the TaskBar's details popover.
 
 Worker lifetime matters: a QThread destroyed while ``run()`` is still on
 the stack crashes Qt.  The manager holds each worker until its ``finished``
 signal arrives, and only then drops the reference.
 """
 
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar,
-                               QPushButton, QSizePolicy, QVBoxLayout)
+from PySide6.QtCore import QObject, QPoint, Qt, Signal
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMenu,
+                               QProgressBar, QPushButton, QSizePolicy,
+                               QToolButton, QVBoxLayout)
 
 from . import theme
 
@@ -148,6 +149,13 @@ class TaskBar(QFrame):
         self.label = QLabel("")
         theme.set_role(self.label, "dim")
         layout.addWidget(self.label)
+        self.details_btn = QToolButton()
+        self.details_btn.setText("\u2026")
+        self.details_btn.setToolTip("Task details")
+        self.details_menu = QMenu(self)
+        self.details_btn.setMenu(self.details_menu)
+        self.details_btn.setPopupMode(QToolButton.InstantPopup)
+        layout.addWidget(self.details_btn)
         self.rows_layout = QHBoxLayout()
         self.rows_layout.setSpacing(8)
         layout.addLayout(self.rows_layout, 1)
@@ -199,7 +207,33 @@ class TaskBar(QFrame):
             del self._rows[job.id]
         active = self.manager.active_jobs()
         self.label.setText("%d running" % len(active) if active else "")
-        self.setVisible(bool(active) or bool(self._rows))
+        self.setVisible(bool(self.manager.jobs))
+        self._refresh_details()
+
+    def _refresh_details(self):
+        """Build the single task-details popover from live jobs."""
+        self.details_menu.clear()
+        jobs = list(self.manager.jobs)
+        if not jobs:
+            self.details_menu.addAction("No tasks")
+            return
+        for job in jobs:
+            line = "%s \u2014 %s" % (job.label, job.state)
+            if job.message:
+                line += " \u2014 %s" % job.message
+            if job.total:
+                line += " (%d/%d)" % (min(job.done, job.total), job.total)
+            self.details_menu.addAction(line)
+            if job.active:
+                action = self.details_menu.addAction("Cancel %s" % job.label)
+                action.triggered.connect(
+                    lambda _checked=False, j=job: self.manager.cancel(j))
+            self.details_menu.addSeparator()
+
+    def open_details(self):
+        point = self.details_btn.mapToGlobal(
+            QPoint(0, self.details_btn.height()))
+        self.details_menu.exec(point)
 
     def apply_theme(self):
         for row, name, bar, cancel in self._rows.values():
