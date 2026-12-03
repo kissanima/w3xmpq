@@ -295,7 +295,7 @@ class ArchiveView(QWidget):
     # --------------------------------------------------------- preview
     def _preview_selected(self):
         e = self.table.current_entry()
-        self.preview.set_entry(e)
+        self.preview.set_entry(e, archive_path=self.current_path)
 
     def _focus_preview(self, _index=None):
         e = self.table.current_entry()

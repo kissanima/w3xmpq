@@ -33,6 +33,9 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertEqual(len(mesh['colors']), 16)
         self.assertEqual(len(mesh['indices']), 6)
         self.assertEqual(len(mesh['wire_indices']), 12)
+        self.assertEqual(len(mesh['uvs']), 8)
+        self.assertEqual(mesh['geoset_ranges'][0]['texture'],
+                         'Textures\\test.blp')
         self.assertEqual(mesh['indices'], [0, 1, 2, 0, 2, 3])
         self.assertGreater(mesh['radius'], 0.0)
         self.assertEqual(mesh['geoset_ranges'][0]['index_count'], 6)
@@ -84,6 +87,9 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertIn('def _expand(', source)
         self.assertIn('glDrawArrays', source)
         self.assertNotIn('self._gl.glDrawElements(', source)
+        self.assertIn('uniform sampler2D uTexture;', source)
+        self.assertIn('QOpenGLTexture', source)
+        self.assertIn('def _upload_textures(', source)
 
     def test_gl_upload_uses_current_context(self):
         # A real selection runs outside paintGL; uploading without an active
@@ -92,7 +98,7 @@ class TestModelPreviewData(unittest.TestCase):
             _HERE, '..', 'src', 'w3xmpq', 'gui', 'model_view.py'))
         with open(path, encoding='utf-8') as handle:
             source = handle.read()
-        body = source.split('    def set_mesh(self, mesh):', 1)[1].split(
+        body = source.split('    def set_mesh(self, mesh, textures=None):', 1)[1].split(
             '    def clear(self):', 1)[0]
         self.assertIn('self.makeCurrent()', body)
         self.assertIn('self._upload()', body)

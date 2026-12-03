@@ -25,7 +25,8 @@ from ..core.blp import open_blp
 from . import theme
 from .jass_highlight import JassHighlighter, is_jass
 from .model_preview_data import (Mdx2FbxError, build_preview_mesh,
-                                 empty_preview_mesh)
+                                 empty_preview_mesh, load_preview_texture,
+                                 preview_archive_paths)
 from .model_view import ModelView
 
 TEXT_EXT = (".j", ".txt", ".ai", ".md", ".csv", ".json", ".xml", ".ini",
@@ -103,6 +104,8 @@ class PreviewPane(QWidget):
         self._load_token = 0
         self._image_cache = OrderedDict()
         self._mesh_cache = OrderedDict()
+        self._texture_cache = OrderedDict()
+        self._archive_path = None
         self._model_mesh = empty_preview_mesh()
         self._model_name = ""
         self._model_data = b""
@@ -278,6 +281,7 @@ class PreviewPane(QWidget):
     def clear(self):
         self._load_token += 1
         self.entry = None
+        self._archive_path = None
         self._text = self._hex = None
         self._preview_message = ""
         self._model_mesh = empty_preview_mesh()
@@ -295,7 +299,7 @@ class PreviewPane(QWidget):
         self._show_text_page()
         self._detach_highlighter()
 
-    def set_entry(self, entry):
+    def set_entry(self, entry, archive_path=None):
         """Preview one scanned entry (or clear on None / FAILED)."""
         if entry is None or filetypes.is_failed(entry) or \
                 entry.get("data") is None:
@@ -303,6 +307,7 @@ class PreviewPane(QWidget):
             return
         self._load_token += 1
         self.entry = entry
+        self._archive_path = archive_path
         name = entry.get("name")
         data = entry["data"] or b""
         kind = filetypes.detect_cached(entry)
@@ -436,6 +441,32 @@ class PreviewPane(QWidget):
         export["pack_count"] = int(self._model_mesh.get("pack_count", 1))
         return export
 
+    def _mesh_textures(self, mesh):
+        """Decode unique BLP references for one preview mesh."""
+        archives = preview_archive_paths(self._archive_path)
+        wanted = []
+        for item in mesh.get("geoset_ranges", ()):
+            path = str(item.get("texture") or "").strip()
+            if path and path not in wanted:
+                wanted.append(path)
+        textures = {}
+        for path in wanted:
+            key = (tuple(archives), path)
+            if key in self._texture_cache:
+                value = self._texture_cache[key]
+                self._texture_cache.move_to_end(key)
+            else:
+                value = load_preview_texture(path, archives)
+                self._texture_cache[key] = value
+                if len(self._texture_cache) > PREVIEW_CACHE_MAX * 4:
+                    self._texture_cache.popitem(last=False)
+            if value:
+                textures[path] = value
+        if wanted:
+            self.status.emit("Preview textures: %d/%d" %
+                             (len(textures), len(wanted)))
+        return textures
+
     def _show_model(self, name, data, index=0):
         """Build and show one bounded static preview from MDX bytes."""
         key = (hashlib.sha256(data).hexdigest(), int(index))
@@ -468,7 +499,7 @@ class PreviewPane(QWidget):
             return False
         self._model_mesh = mesh
         self._model_blob = blob
-        self.model_view.set_mesh(mesh)
+        self.model_view.set_mesh(mesh, self._mesh_textures(mesh))
         self.model_view.set_mode("wire" if self.wire_btn.isChecked()
                                  else "solid")
         self._mode = "model"

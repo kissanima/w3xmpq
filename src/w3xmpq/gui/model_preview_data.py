@@ -10,10 +10,14 @@ that the preview resolves animation, skinning, texture pixels or effects.
 
 import hashlib
 import math
+import os
 
+from ..core.blp import BlpError, open_blp
+from ..core.extract import open_archive
 from ..core.mdx2fbx import (DEFAULT_MAX_GEOSETS, DEFAULT_MAX_INDICES,
                             DEFAULT_MAX_VERTICES, Mdx2FbxError, extract,
                             extract_pack_member)
+from ..core.sectors import extract_block
 
 SCHEMA = "w3xmpq-model-preview-v1"
 
@@ -56,6 +60,90 @@ def _slot_colour(slots, geoset_index):
     return FALLBACK_PALETTE[geoset_index % len(FALLBACK_PALETTE)]
 
 
+def _slot_texture(slots):
+    """First non-team-colour texture path in a geoset's material slots."""
+    for slot in slots or ():
+        if slot.get("team_colour") or slot.get("replaceable_id"):
+            continue
+        path = str(slot.get("texture") or "").strip()
+        if path:
+            return path
+    return ""
+
+
+def preview_archive_paths(current=None):
+    """Archives to search for model textures, current one first."""
+    paths = []
+    seen = set()
+
+    def add(path):
+        if not path:
+            return
+        full = os.path.abspath(str(path))
+        key = os.path.normcase(full)
+        if key not in seen and os.path.isfile(full):
+            seen.add(key)
+            paths.append(full)
+
+    add(current)
+    root = os.path.abspath(os.path.join(
+        os.path.dirname(__file__), "..", "..", "..", "..", ".."))
+    for name in ("War3.mpq", "War3x.mpq"):
+        add(os.path.join(root, name))
+        add(os.path.join(os.getcwd(), name))
+    return paths
+
+
+def _read_archive_file(archive_path, name):
+    """Read one named MPQ member with direct hash probing."""
+    archive = open_archive(archive_path)
+    try:
+        candidates = []
+        for candidate in (name, name.replace("/", "\\"),
+                          name.replace("\\", "/")):
+            if candidate and candidate not in candidates:
+                candidates.append(candidate)
+        for candidate in candidates:
+            try:
+                entry = archive.get_hash_table_entry(candidate)
+                if entry is None:
+                    continue
+                block = archive.block_table[entry.block_table_index]
+                if not (block.flags & 0x80000000) or not block.archived_size:
+                    continue
+                raw = archive.read_block_data(block)
+                data = extract_block(archive, block, raw,
+                                     name=candidate, info={})
+                if data:
+                    return data
+            except Exception:
+                continue
+        return None
+    finally:
+        try:
+            archive.file.close()
+        except Exception:
+            pass
+
+
+def load_preview_texture(name, archives):
+    """Return a decoded texture dict for one BLP path, or ``None``."""
+    name = str(name or "").strip()
+    if not name:
+        return None
+    for archive in archives or ():
+        data = _read_archive_file(archive, name)
+        if not data:
+            continue
+        try:
+            width, height, rgba = open_blp(data).rgba(0)
+        except (BlpError, ValueError, OSError, ImportError):
+            continue
+        return {"width": width, "height": height, "rgba": rgba,
+                "source": archive}
+    return None
+
+
 def build_preview_mesh(data, model_index=0,
                        max_vertices=DEFAULT_MAX_VERTICES,
                        max_indices=DEFAULT_MAX_INDICES,
@@ -79,6 +167,7 @@ def build_preview_mesh(data, model_index=0,
     positions = []
     normals = []
     colours = []
+    uvs = []
     indices = []
     wire_indices = []
     ranges = []
@@ -98,6 +187,7 @@ def build_preview_mesh(data, model_index=0,
                 unresolved.append(note)
         colour = _slot_colour(geo.get("texture_slots", []),
                               geo.get("index", included - 1))
+        texture = _slot_texture(geo.get("texture_slots", []))
         base_vertex = len(positions) // 3
         start_index = len(indices)
         start_wire = len(wire_indices)
@@ -109,6 +199,11 @@ def build_preview_mesh(data, model_index=0,
             normals.extend([0.0, 0.0, 1.0] * vertex_count)
         for _ in range(vertex_count):
             colours.extend(colour)
+        geo_uvs = geo.get("uvs", [])
+        if len(geo_uvs) == vertex_count * 2:
+            uvs.extend(float(value) for value in geo_uvs)
+        else:
+            uvs.extend([0.0, 0.0] * vertex_count)
 
         for value in geo.get("indices", []):
             indices.append(int(value) + base_vertex)
@@ -126,6 +221,7 @@ def build_preview_mesh(data, model_index=0,
             "wire_start": start_wire,
             "wire_count": len(wire_indices) - start_wire,
             "colour": colour,
+            "texture": texture,
         })
 
     bounds = plan.get("bounds") or {}
@@ -142,6 +238,7 @@ def build_preview_mesh(data, model_index=0,
         "positions": positions,
         "normals": normals,
         "colors": colours,
+        "uvs": uvs,
         "indices": indices,
         "wire_indices": wire_indices,
         "geoset_ranges": ranges,
@@ -170,6 +267,7 @@ def empty_preview_mesh(message=""):
         "positions": [],
         "normals": [],
         "colors": [],
+        "uvs": [],
         "indices": [],
         "wire_indices": [],
         "geoset_ranges": [],
@@ -192,4 +290,5 @@ def empty_preview_mesh(message=""):
 
 
 __all__ = ["SCHEMA", "Mdx2FbxError", "build_preview_mesh",
-           "empty_preview_mesh"]
+           "empty_preview_mesh", "load_preview_texture",
+           "preview_archive_paths"]

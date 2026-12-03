@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### New — textured model preview
+- Selecting a model now resolves its non-team-colour BLP references from the
+  current archive (plus local `War3.mpq` / `War3x.mpq`), decodes the pixels
+  with the existing BLP reader and samples them through the model's first UV
+  set in the OpenGL preview.
+- Unresolved textures keep the previous deterministic hashed-colour fallback;
+  wire mode stays untextured. Verified on the real Kobold model: both
+  `Kobold.blp` and `Textures\gutz.blp` decode for 7 geosets / 394 triangles.
+
 ### New — concatenated MDX model packs
 - Some `War3.mpq` members (for example `T.mpq`) are concatenated `MDLX`
   blobs, not MPQ archives or single models. The preview now detects each
@@ -54,7 +63,7 @@
   and their commit hashes are collected in one development snapshot table.
 
 ### Verified
-- 161 tests pass, including concatenated-pack extraction, preview-member
+- 162 tests pass, including textured model preview, concatenated-pack extraction, preview-member
   selection, GUI navigation/export guards, a source guard pinning the
   PySide6-compatible GL calls, JPEG-BLP RGBA decoding, the loading page,
   decode-error visibility and preview-cache reuse.
