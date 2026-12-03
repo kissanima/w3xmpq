@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### New — animation preview with bone overlay
+- Selecting a model now lists its named MDX sequences and adds **sequence**,
+  **Play/Pause**, a frame scrubber and a **Bones** toggle to the model header.
+  Playback swaps in bounded pre-sampled posed vertices; scrubbing is instant
+  after the first sample of a sequence.
+- A new package-only `core.mdx_animation` sampler decodes `SEQS`, `PIVT`,
+  `BONE` / `HELP` node tracks and geoset skinning groups, then applies the
+  measured WC3 rule (model-space vertices, no inverse bind, equal group
+  weights). The bone overlay draws each node's joint head to its parent, with
+  a short root stub. This is presentation evidence, not gameplay state.
+- Caps keep the preview responsive: 48 samples, 96 nodes, 20 000 vertices,
+  60 000 indices and 64 geosets per sampled frame. Sampled posed vertices for
+  the real Kobold `Walk` sequence match the already-proven
+  `Tools/mdx_animation.py` plan exactly at every compared frame.
+- No material/visibility/attachment tracks, effects or screenshot parity are
+  claimed; generated pose data remains read-only and does not touch FBX,
+  replay hashes or the C#/Python simulation.
+
 ### New — textured model preview
 - Selecting a model now resolves its non-team-colour BLP references from the
   current archive (plus local `War3.mpq` / `War3x.mpq`), decodes the pixels
@@ -84,11 +102,11 @@
   and their commit hashes are collected in one development snapshot table.
 
 ### Verified
-- 163 tests pass, including both BLP JPEG layouts, textured model preview,
-  concatenated-pack extraction, preview-member
-  selection, GUI navigation/export guards, a source guard pinning the
-  PySide6-compatible GL calls, JPEG-BLP RGBA decoding, the loading page,
-  decode-error visibility and preview-cache reuse.
+- 171 tests pass, including both BLP JPEG layouts, textured model preview,
+  bounded animation sampling and posed-buffer swapping, concatenated-pack
+  extraction, preview-member selection, GUI navigation/export guards, a
+  source guard pinning the PySide6-compatible GL calls, JPEG-BLP RGBA
+  decoding, the loading page, decode-error visibility and preview-cache reuse.
 - The shared `Tools/blp_texture.py` gate also passes: 5 tests.
 
 ### New — GUI redesign (inspector-first)

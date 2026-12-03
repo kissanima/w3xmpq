@@ -12,21 +12,23 @@ lets you inspect their raw bytes without leaving the pane.
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import (QFont, QImage, QKeySequence, QPixmap, QShortcut,
                            QTextCursor, QTextDocument)
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QPlainTextEdit, QPushButton,
-                               QScrollArea, QSizePolicy, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout,
+                               QLabel, QLineEdit, QPlainTextEdit, QPushButton,
+                               QScrollArea, QSizePolicy, QSlider,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 import hashlib
 from collections import OrderedDict
 
 from ..core import filetypes
 from ..core.blp import open_blp
+from ..core.mdx_animation import (MdxAnimationError, list_sequences,
+                                  sample_animation)
 from . import theme
 from .jass_highlight import JassHighlighter, is_jass
-from .model_preview_data import (Mdx2FbxError, build_preview_mesh,
-                                 empty_preview_mesh, load_preview_texture,
-                                 preview_archive_paths)
+from .model_preview_data import (Mdx2FbxError, build_animation_mesh,
+                                 build_preview_mesh, empty_preview_mesh,
+                                 load_preview_texture, preview_archive_paths)
 from .model_view import ModelView
 
 TEXT_EXT = (".j", ".txt", ".ai", ".md", ".csv", ".json", ".xml", ".ini",
@@ -34,6 +36,12 @@ TEXT_EXT = (".j", ".txt", ".ai", ".md", ".csv", ".json", ".xml", ".ini",
 HEX_PREVIEW_LIMIT = 8 * 1024
 TEXT_PREVIEW_LIMIT = 200 * 1024
 PREVIEW_CACHE_MAX = 8
+ANIMATION_STEP = 100
+ANIMATION_MAX_FRAMES = 48
+ANIMATION_MAX_NODES = 96
+ANIMATION_MAX_VERTICES = 20000
+ANIMATION_MAX_INDICES = 60000
+ANIMATION_MAX_GEOSETS = 64
 
 
 class FindEdit(QLineEdit):
@@ -110,6 +118,13 @@ class PreviewPane(QWidget):
         self._model_name = ""
         self._model_data = b""
         self._model_blob = b""
+        self._animation_cache = OrderedDict()
+        self._animation_plan = None
+        self._animation_blob = b""
+        self._animation_index = 0
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(100)
+        self._anim_timer.timeout.connect(self._advance_animation)
         self._highlighter = None
         self._match_total = 0
         self._match_index = 0
@@ -151,7 +166,7 @@ class PreviewPane(QWidget):
             btn.setMaximumWidth(58)
             self.mode_group.addButton(btn)
             hbox.addWidget(btn)
-        self.model_btn.setToolTip("Show the static 3D model preview")
+        self.model_btn.setToolTip("Show the 3D model preview")
         self.text_btn.setChecked(True)
         self.model_btn.clicked.connect(lambda: self.set_mode("model"))
         self.text_btn.clicked.connect(lambda: self.set_mode("text"))
@@ -174,6 +189,41 @@ class PreviewPane(QWidget):
         theme.set_role(self.pack_label, "dim")
         self.pack_label.setToolTip("Concatenated MDX members in this file")
         hbox.addWidget(self.pack_label)
+
+        self.seq_combo = QComboBox()
+        self.seq_combo.setMaximumWidth(170)
+        self.seq_combo.setToolTip("Animation sequence to preview")
+        self.seq_combo.currentIndexChanged.connect(self._select_sequence)
+        hbox.addWidget(self.seq_combo)
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setCheckable(True)
+        self.play_btn.setMaximumWidth(54)
+        self.play_btn.setToolTip("Play or pause the sampled sequence")
+        theme.set_role(self.play_btn, "ghost")
+        self.play_btn.toggled.connect(self._toggle_playback)
+        hbox.addWidget(self.play_btn)
+        self.anim_slider = QSlider(Qt.Horizontal)
+        self.anim_slider.setRange(0, 0)
+        self.anim_slider.setMaximumWidth(150)
+        self.anim_slider.setToolTip("Scrub sampled animation frames")
+        self.anim_slider.valueChanged.connect(self._set_animation_frame)
+        hbox.addWidget(self.anim_slider)
+        self.frame_label = QLabel("0/0")
+        theme.set_role(self.frame_label, "dim")
+        self.frame_label.setMaximumWidth(52)
+        hbox.addWidget(self.frame_label)
+        self.bone_btn = QPushButton("Bones")
+        self.bone_btn.setCheckable(True)
+        self.bone_btn.setMaximumWidth(58)
+        self.bone_btn.setToolTip("Overlay node pivots and bone links")
+        theme.set_role(self.bone_btn, "ghost")
+        self.bone_btn.toggled.connect(
+            lambda on: self.model_view.set_bones_visible(on))
+        hbox.addWidget(self.bone_btn)
+        self._animation_controls = (self.seq_combo, self.play_btn,
+                                    self.anim_slider, self.frame_label,
+                                    self.bone_btn)
+        self._show_animation_controls(False)
 
         self.wire_btn = QPushButton("Wire")
         self.wire_btn.setCheckable(True)
@@ -288,6 +338,15 @@ class PreviewPane(QWidget):
         self._model_name = ""
         self._model_data = b""
         self._model_blob = b""
+        self._anim_timer.stop()
+        self._animation_plan = None
+        self._animation_blob = b""
+        self._animation_index = 0
+        self.seq_combo.clear()
+        self.anim_slider.setRange(0, 0)
+        self.frame_label.setText("0/0")
+        self.play_btn.setChecked(False)
+        self.bone_btn.setChecked(False)
         self.name_label.setText("No file selected")
         self.type_label.setText("")
         self.preview.setPlainText("")
@@ -394,6 +453,20 @@ class PreviewPane(QWidget):
     def _show_model_controls(self, visible):
         for button in self._model_controls:
             button.setVisible(bool(visible))
+        if not visible:
+            self._show_animation_controls(False)
+
+    def _show_animation_controls(self, visible):
+        show = bool(visible) and self._animation_plan is not None
+        for widget in self._animation_controls:
+            widget.setVisible(show)
+        if not show:
+            self._anim_timer.stop()
+            self.play_btn.setChecked(False)
+            self.bone_btn.setChecked(False)
+            view = getattr(self, "model_view", None)
+            if view is not None:
+                view.set_bones_visible(False)
 
     def _queue_model(self, name, data, index=0):
         """Show a loading page, then build the mesh on the next event tick."""
@@ -429,6 +502,116 @@ class PreviewPane(QWidget):
         if count <= 1 or not 0 <= index < count:
             return
         self._queue_model(self._model_name, self._model_data, index)
+
+    # ------------------------------------------------------- animations
+    def _animation_key(self, blob, sequence):
+        return (hashlib.sha256(blob).hexdigest(), int(sequence),
+                ANIMATION_STEP, ANIMATION_MAX_FRAMES,
+                ANIMATION_MAX_NODES, ANIMATION_MAX_VERTICES,
+                ANIMATION_MAX_INDICES, ANIMATION_MAX_GEOSETS)
+
+    def _load_animation(self, blob, mesh, textures):
+        """Populate the sequence list and sample the first playable frame."""
+        self._animation_blob = blob
+        self._animation_plan = None
+        self._animation_index = 0
+        self._anim_timer.stop()
+        self.play_btn.setChecked(False)
+        self.bone_btn.setChecked(False)
+        self.model_view.set_bones_visible(False)
+        try:
+            sequences = list_sequences(blob)
+        except (MdxAnimationError, Mdx2FbxError, ValueError, OSError):
+            sequences = []
+        self.seq_combo.blockSignals(True)
+        self.seq_combo.clear()
+        for index, item in enumerate(sequences):
+            title = str(item.get("name") or "").strip() \
+                or "Sequence %d" % (index + 1)
+            self.seq_combo.addItem("%d: %s" % (index + 1, title))
+        self.seq_combo.setCurrentIndex(0 if sequences else -1)
+        self.seq_combo.blockSignals(False)
+        if not sequences:
+            self._show_animation_controls(False)
+            self.model_view.set_mesh(mesh, textures)
+            return
+        self._show_animation_controls(True)
+        self._select_sequence(0)
+
+    def _select_sequence(self, index):
+        if index < 0 or not self._animation_blob:
+            return
+        key = self._animation_key(self._animation_blob, index)
+        plan = self._animation_cache.get(key)
+        if plan is None:
+            try:
+                plan = sample_animation(
+                    self._animation_blob, sequence=index,
+                    step=ANIMATION_STEP, max_frames=ANIMATION_MAX_FRAMES,
+                    max_nodes=ANIMATION_MAX_NODES,
+                    max_vertices=ANIMATION_MAX_VERTICES,
+                    max_indices=ANIMATION_MAX_INDICES,
+                    max_geosets=ANIMATION_MAX_GEOSETS)
+            except (MdxAnimationError, Mdx2FbxError, ValueError,
+                    OSError) as exc:
+                self.status.emit("Could not sample animation: %s" % exc)
+                self._show_animation_controls(False)
+                self.model_view.set_mesh(
+                    self._model_mesh, self._mesh_textures(self._model_mesh))
+                return
+            self._animation_cache[key] = plan
+            if len(self._animation_cache) > PREVIEW_CACHE_MAX:
+                self._animation_cache.popitem(last=False)
+        self._animation_plan = plan
+        self._animation_index = 0
+        self._anim_timer.stop()
+        self.play_btn.setChecked(False)
+        self.anim_slider.blockSignals(True)
+        self.anim_slider.setRange(0, max(0, plan["frame_count"] - 1))
+        self.anim_slider.setValue(0)
+        self.anim_slider.blockSignals(False)
+        self._show_animation_controls(True)
+        self._apply_animation_frame()
+
+    def _apply_animation_frame(self):
+        plan = self._animation_plan
+        if not plan or not plan.get("frames"):
+            return
+        frames = plan["frames"]
+        self._animation_index = max(0, min(int(self._animation_index),
+                                           len(frames) - 1))
+        posed = build_animation_mesh(self._model_mesh, plan,
+                                     self._animation_index)
+        self.model_view.update_pose(posed)
+        frame = frames[self._animation_index]
+        self.frame_label.setText("%d/%d" % (self._animation_index + 1,
+                                            len(frames)))
+        self.frame_label.setToolTip(
+            "%d ms sample, %d ms stride" % (frame["frame"], plan["step"]))
+
+    def _set_animation_frame(self, value):
+        if not self._animation_plan:
+            return
+        self._animation_index = int(value)
+        self._apply_animation_frame()
+
+    def _advance_animation(self):
+        plan = self._animation_plan
+        if not plan or plan.get("frame_count", 0) < 2:
+            return
+        following = (self._animation_index + 1) % plan["frame_count"]
+        self.anim_slider.blockSignals(True)
+        self.anim_slider.setValue(following)
+        self.anim_slider.blockSignals(False)
+        self._animation_index = following
+        self._apply_animation_frame()
+
+    def _toggle_playback(self, on):
+        plan = self._animation_plan
+        if on and plan and plan.get("frame_count", 0) > 1:
+            self._anim_timer.start()
+        else:
+            self._anim_timer.stop()
 
     def _export_entry(self):
         """The selected pack member, or the raw entry for a single model."""
@@ -500,6 +683,7 @@ class PreviewPane(QWidget):
         self.model_view.set_mesh(mesh, textures)
         self.model_view.set_mode("wire" if self.wire_btn.isChecked()
                                  else "solid")
+        self._load_animation(blob, mesh, textures)
         self._mode = "model"
         self.model_btn.setChecked(True)
         self._show_model_controls(True)
@@ -526,8 +710,14 @@ class PreviewPane(QWidget):
         })
         if texture_total:
             detail += " · TEX %d/%d" % (len(textures), texture_total)
+        if self._animation_plan:
+            detail += " · ANIM %d/%d" % (
+                self._animation_plan["sequence"]["index"] + 1,
+                self._animation_plan["frame_count"])
         self.type_label.setText(detail)
-        note = "rest pose; no animation or textures"
+        note = ("sampled animation with node/bone overlay"
+                if self._animation_plan
+                else "rest pose; no animation sequences")
         if mesh["truncated"]:
             note += "; export truncated by limits"
         if pack_count > 1:
@@ -665,7 +855,8 @@ class PreviewPane(QWidget):
     def apply_theme(self):
         for w in (self.name_label, self.type_label, self.find_btn,
                   self.text_btn, self.hex_btn, self.copy_btn, self.save_btn,
-                  self.find_count):
+                  self.find_count, self.play_btn, self.frame_label,
+                  self.bone_btn):
             theme.repolish(w)
         if self.entry is not None:
             self._apply_highlighter(self._mode == "text" and

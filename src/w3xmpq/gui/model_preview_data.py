@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Preview-ready buffers for static Warcraft III models.
+"""Preview-ready buffers for Warcraft III models.
 
 This module is deliberately Qt-free. It turns a bounded geometry plan from
-``core.mdx2fbx.extract`` into flat arrays that a GL widget can upload. It is a
-presentation adapter only: no archive writes, no FBX temp file and no claim
-that the preview resolves animation, skinning, texture pixels or effects.
+``core.mdx2fbx.extract`` into flat arrays that a GL widget can upload, and it
+can swap in one posed frame from ``core.mdx_animation.sample_animation``. It is
+a presentation adapter only: no archive writes, no FBX temp file and no claim
+that the preview resolves effects or has screenshot parity with Warcraft III.
 """
 
 import hashlib
@@ -241,6 +242,8 @@ def build_preview_mesh(data, model_index=0,
         "uvs": uvs,
         "indices": indices,
         "wire_indices": wire_indices,
+        "bone_positions": [],
+        "bone_colors": [],
         "geoset_ranges": ranges,
         "bounds": bounds,
         "center": center,
@@ -258,6 +261,89 @@ def build_preview_mesh(data, model_index=0,
         "limits": plan.get("limits", {}),
         "unresolved": unresolved,
     }
+
+
+def _dequantise(values, scale):
+    factor = 1.0 / float(scale or 1)
+    return [int(value) * factor for value in values or ()]
+
+
+def build_animation_mesh(mesh, plan, frame_index=0):
+    """Return one posed frame of ``mesh`` from a bounded animation plan.
+
+    The static mesh still owns topology, UVs, material ranges and textures;
+    only the vertex/normal buffers and the derived bone overlay are replaced.
+    The input mesh is never mutated so switching frames stays cheap and the
+    rest pose can always be restored.
+    """
+    frames = (plan or {}).get("frames") or ()
+    if not frames or not mesh:
+        return mesh
+    frame_index = max(0, min(int(frame_index), len(frames) - 1))
+    frame = frames[frame_index]
+    out = dict(mesh)
+    out["positions"] = list(mesh.get("positions", ()))
+    out["normals"] = list(mesh.get("normals", ()))
+    unresolved = list(mesh.get("unresolved", ()))
+
+    scale = int((plan or {}).get("position_scale", 1000) or 1000)
+    normal_scale = int((plan or {}).get("normal_scale", 10000) or 10000)
+    posed = {int(item.get("index", -1)): item
+             for item in frame.get("geosets", ())}
+    for item in mesh.get("geoset_ranges", ()):
+        geoset = posed.get(int(item.get("geoset", -1)))
+        if not geoset:
+            continue
+        start = int(item.get("vertex_start", 0)) * 3
+        count = int(item.get("vertex_count", 0)) * 3
+        if count <= 0:
+            continue
+        positions = _dequantise(geoset.get("vertices", ()), scale)
+        if len(positions) == count:
+            out["positions"][start:start + count] = positions
+        normals = _dequantise(geoset.get("normals", ()), normal_scale)
+        if len(normals) == count:
+            out["normals"][start:start + count] = normals
+
+    nodes = (plan or {}).get("nodes") or ()
+    heads = _dequantise(frame.get("heads", ()), scale)
+    by_object = {int(node.get("object_id", -1)): index
+                 for index, node in enumerate(nodes)}
+    bone_positions = []
+    bone_colors = []
+    radius = float(mesh.get("radius") or 1.0)
+    stub = max(radius * 0.04, 0.01)
+    for index, node in enumerate(nodes):
+        base = index * 3
+        if base + 3 > len(heads):
+            break
+        head = heads[base:base + 3]
+        parent = int(node.get("parent_id", -1))
+        parent_index = by_object.get(parent)
+        if (parent_index is not None and parent_index != index
+                and (parent_index + 1) * 3 <= len(heads)):
+            pbase = parent_index * 3
+            tail = heads[pbase:pbase + 3]
+            colour = (0.32, 0.86, 1.0, 1.0)
+        else:
+            tail = [head[0], head[1], head[2] + stub]
+            colour = (1.0, 0.82, 0.24, 1.0)
+        if head == tail:
+            continue
+        bone_positions.extend(head)
+        bone_positions.extend(tail)
+        bone_colors.extend(colour)
+        bone_colors.extend(colour)
+    out["bone_positions"] = bone_positions
+    out["bone_colors"] = bone_colors
+    out["animation_frame"] = int(frame.get("frame", 0))
+    out["animation_sequence"] = str(
+        (plan.get("sequence") or {}).get("name", ""))
+    if (out["bone_positions"] and
+            "bone overlay drawn from node joint heads" not in unresolved):
+        unresolved.append("bone overlay drawn from node joint heads")
+    out["unresolved"] = unresolved
+    return out
 
 
 def empty_preview_mesh(message=""):
@@ -290,5 +376,5 @@ def empty_preview_mesh(message=""):
 
 
 __all__ = ["SCHEMA", "Mdx2FbxError", "build_preview_mesh",
-           "empty_preview_mesh", "load_preview_texture",
-           "preview_archive_paths"]
+           "build_animation_mesh", "empty_preview_mesh",
+           "load_preview_texture", "preview_archive_paths"]

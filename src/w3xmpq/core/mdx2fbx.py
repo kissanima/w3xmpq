@@ -335,6 +335,9 @@ def _parse_geoset(payload, start, end):
     indices = []
     primitive_types = []
     primitive_counts = []
+    vertex_groups = []
+    matrix_group_counts = []
+    matrix_indices = []
     blocks = []
     while p + 8 <= end:
         tag = bytes(payload[p:p + 4]).decode("latin-1")
@@ -358,6 +361,14 @@ def _parse_geoset(payload, start, end):
         elif tag == "PVTX":
             indices = list(struct.unpack_from("<%dH" % count,
                                               payload, body))
+        elif tag == "GNDX":
+            vertex_groups = list(payload[body:body + count])
+        elif tag == "MTGC":
+            matrix_group_counts = list(struct.unpack_from("<%dI" % count,
+                                                          payload, body))
+        elif tag == "MATS":
+            matrix_indices = list(struct.unpack_from("<%dI" % count,
+                                                     payload, body))
         elif tag == "PTYP":
             primitive_types = list(struct.unpack_from("<%dI" % count,
                                                       payload, body))
@@ -404,6 +415,9 @@ def _parse_geoset(payload, start, end):
         "vertices": vertices,
         "normals": normals,
         "indices": indices,
+        "vertex_groups": vertex_groups,
+        "matrix_group_counts": matrix_group_counts,
+        "matrix_indices": matrix_indices,
         "uvs": uvs,
         "uv_sets": uv_sets,
         "included_uv_sets": 1 if uvs else 0,

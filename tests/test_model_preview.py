@@ -96,6 +96,11 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertIn('glUniform1i', source)
         self.assertNotIn('setUniformValue("uTextured"', source)
         self.assertNotIn('setUniformValue("uTexture"', source)
+        # Posed frames and the bone overlay must use the same GL-safe path.
+        self.assertIn('def update_pose(self, mesh):', source)
+        self.assertIn('def set_bones_visible(self, visible):', source)
+        self.assertIn('self._bone_position', source)
+        self.assertIn('glDrawArrays(GL_LINES, 0, self._bone_count)', source)
 
     def test_gl_upload_uses_current_context(self):
         # A real selection runs outside paintGL; uploading without an active
@@ -104,15 +109,17 @@ class TestModelPreviewData(unittest.TestCase):
             _HERE, '..', 'src', 'w3xmpq', 'gui', 'model_view.py'))
         with open(path, encoding='utf-8') as handle:
             source = handle.read()
-        body = source.split('    def set_mesh(self, mesh, textures=None):', 1)[1].split(
+        body = source.split('    def _with_current_context(self, action):', 1)[1].split(
             '    def clear(self):', 1)[0]
         self.assertIn('self.makeCurrent()', body)
-        self.assertIn('self._upload()', body)
+        self.assertIn('action()', body)
         self.assertIn('self.doneCurrent()', body)
         self.assertLess(body.index('self.makeCurrent()'),
-                        body.index('self._upload()'))
-        self.assertLess(body.index('self._upload()'),
+                        body.index('action()'))
+        self.assertLess(body.index('action()'),
                         body.index('self.doneCurrent()'))
+        self.assertIn('self._with_current_context(', source)
+        self.assertIn('def update_pose(self, mesh):', source)
 
 
 if __name__ == '__main__':

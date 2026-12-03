@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""A small static 3D viewport for w3xmpq's model preview.
+"""A small 3D viewport for w3xmpq's model preview.
 
-The widget consumes the Qt-free buffers from ``model_preview_data``. It is a
-preview only: no animation, skinning or gameplay state. Static BLP pixels are
-sampled when a decoded texture is supplied; otherwise a hashed colour is used.
-Mouse left-drag orbits, wheel zooms, and right-drag pans.
+The widget consumes the Qt-free buffers from ``model_preview_data``. It can
+swap in pre-sampled posed frames and draw a node/bone overlay, but it is still
+a preview only: no gameplay state and no screenshot parity claim. BLP pixels
+are sampled when a decoded texture is supplied; otherwise a hashed colour is
+used. Mouse left-drag orbits, wheel zooms, and right-drag pans.
 """
 
 import array
@@ -74,7 +75,7 @@ void main()
 
 
 class ModelView(QOpenGLWidget):
-    """Render one bounded, static preview mesh."""
+    """Render one bounded preview mesh, optionally at a sampled pose."""
 
     status = Signal(str)
 
@@ -92,6 +93,11 @@ class ModelView(QOpenGLWidget):
         self._wire_normal = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
         self._wire_colour = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
         self._wire_uv = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        self._bone_position = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        self._bone_normal = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        self._bone_colour = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        self._bone_uv = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        self._show_bones = False
         self._segments = []
         self._textures = {}
         self._texture_bytes = {}
@@ -99,6 +105,7 @@ class ModelView(QOpenGLWidget):
         self._locations = {}
         self._index_count = 0
         self._wire_count = 0
+        self._bone_count = 0
         self._last = None
         self._yaw = math.radians(35.0)
         self._pitch = math.radians(20.0)
@@ -111,22 +118,37 @@ class ModelView(QOpenGLWidget):
         return QSize(360, 260)
 
     # ------------------------------------------------------------- mesh
-    def set_mesh(self, mesh, textures=None):
+    def set_mesh(self, mesh, textures=None, reset_camera=True):
         """Replace the displayed mesh and its optional decoded BLP textures."""
         self.mesh = mesh or empty_preview_mesh()
         self._pending_textures = textures or {}
-        self._reset_camera()
-        if self._gl is not None:
-            # This slot runs on the selection signal, not inside paintGL, so
-            # Qt has not made our context current. Buffer create/allocate with
-            # no current context is undefined behaviour and can segfault on a
-            # real driver; bind it explicitly for the upload.
-            self.makeCurrent()
-            try:
-                self._upload()
-            finally:
-                self.doneCurrent()
+        if reset_camera:
+            self._reset_camera()
+        self._with_current_context(lambda: self._upload(True))
         self.update()
+
+    def update_pose(self, mesh):
+        """Swap in another sampled frame without reloading textures/camera."""
+        self.mesh = mesh or empty_preview_mesh()
+        self._with_current_context(lambda: self._upload(False))
+        self.update()
+
+    def set_bones_visible(self, visible):
+        """Draw the node/bone overlay on top of the posed mesh."""
+        self._show_bones = bool(visible)
+        self.update()
+
+    def _with_current_context(self, action):
+        if self._gl is None:
+            return
+        # Selection and timer callbacks run outside paintGL; QOpenGLBuffer
+        # create/allocate with no current context can segfault on a real
+        # driver, so bind this widget's context explicitly for the upload.
+        self.makeCurrent()
+        try:
+            action()
+        finally:
+            self.doneCurrent()
 
     def clear(self):
         self.set_mesh(empty_preview_mesh())
@@ -245,7 +267,7 @@ class ModelView(QOpenGLWidget):
             self._textures[name] = texture
             self._texture_bytes[name] = raw
 
-    def _upload(self):
+    def _upload(self, include_textures=True):
         if self._program is None:
             return
         positions = self.mesh.get("positions", [])
@@ -279,6 +301,18 @@ class ModelView(QOpenGLWidget):
         self._index_count = len(solid_positions) // 3
         self._wire_count = len(wire_positions) // 3
 
+        bone_positions = list(self.mesh.get("bone_positions", ()))
+        bone_colours = list(self.mesh.get("bone_colors", ()))
+        bone_count = len(bone_positions) // 3
+        if len(bone_colours) != bone_count * 8:
+            bone_colours = [1.0, 0.82, 0.24, 1.0] * bone_count * 2
+        self._upload_buffer(self._bone_position, bone_positions, "f")
+        self._upload_buffer(self._bone_normal,
+                            [0.0, 0.0, 1.0] * bone_count, "f")
+        self._upload_buffer(self._bone_colour, bone_colours, "f")
+        self._upload_buffer(self._bone_uv, [0.0, 0.0] * bone_count, "f")
+        self._bone_count = bone_count
+
         segments = []
         offset = 0
         for item in self.mesh.get("geoset_ranges", ()):
@@ -292,7 +326,8 @@ class ModelView(QOpenGLWidget):
             segments = [{"start": 0, "count": self._index_count,
                          "texture": ""}]
         self._segments = segments
-        self._upload_textures()
+        if include_textures:
+            self._upload_textures()
 
     def _bind_attribute(self, name, buffer_obj, tuple_size):
         location = self._locations.get(name, -1)
@@ -362,6 +397,17 @@ class ModelView(QOpenGLWidget):
                                       segment["count"])
                 if texture is not None:
                     texture.release()
+        if self._show_bones and self._bone_count:
+            textured = self._locations.get("textured", -1)
+            if textured >= 0:
+                self._gl.glUniform1i(textured, 0)
+            self._gl.glDisable(GL_DEPTH_TEST)
+            self._bind_attribute("position", self._bone_position, 3)
+            self._bind_attribute("normal", self._bone_normal, 3)
+            self._bind_attribute("colour", self._bone_colour, 4)
+            self._bind_attribute("uv", self._bone_uv, 2)
+            self._gl.glDrawArrays(GL_LINES, 0, self._bone_count)
+            self._gl.glEnable(GL_DEPTH_TEST)
         self._program.release()
 
     # ------------------------------------------------------------ input
