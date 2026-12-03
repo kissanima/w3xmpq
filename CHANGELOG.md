@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Changed — main window (in progress)
+- Open failures now render an inline `OpenErrorPage` inside the archive tab,
+  with Retry and Close tab buttons; the modal critical message box is gone.
+  `open_failed` still fires for existing callers/tests.
+- File drops are handled by `DropArea` (welcome/body) and a new `DropTabs`
+  subclass (tab bar) instead of duplicate `MainWindow` handlers. Dropping a
+  second archive on an archive tab still opens a comparison; paths are
+  normalised to the platform form.
+- Added Quick open (Ctrl+P), a non-modal fuzzy palette over the current
+  archive's file names that reuses `ArchiveView.jump_to`. Existing shortcuts
+  and menus are unchanged.
+- New `tests/test_main_window_rework.py` adds 5 focused guards. Full-suite
+  verification for this phase is still pending.
+
 ### Changed — batch tab
 - The heading is now a `headline`-role label, and the source field accepts a
   folder dropped from the file manager. Source and output paths are still

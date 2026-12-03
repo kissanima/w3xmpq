@@ -36,11 +36,14 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QMainWindow,
                                QWidget)
 
 from .. import __version__
+from ..core import filetypes
 from . import theme
 from .archive_view import ARCHIVE_FILTER, ArchiveView
 from .batch_view import BatchView
 from .diff_view import DiffView
 from .empty_state import WelcomePage
+from .error_page import OpenErrorPage
+from .quick_open import QuickOpenPalette
 from .tasks import TaskBar, TaskManager
 
 #: Tab labels longer than this are elided; the tooltip keeps the path.
@@ -74,12 +77,47 @@ class DropArea(QStackedWidget):
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event):
-        paths = [u.toLocalFile() for u in event.mimeData().urls()
-                 if u.isLocalFile()]
+        paths = [os.path.normpath(u.toLocalFile())
+                 for u in event.mimeData().urls() if u.isLocalFile()]
         self.drag_active.emit(False)
         if paths:
             event.acceptProposedAction()
             self.files_dropped.emit(paths)
+
+
+class DropTabs(QTabWidget):
+    """Tab widget that forwards file drops while keeping tab reordering."""
+
+    files_dropped = Signal(list, int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragMoveEvent(event)
+
+    def dropEvent(self, event):
+        paths = [os.path.normpath(u.toLocalFile())
+                 for u in event.mimeData().urls() if u.isLocalFile()]
+        if not paths:
+            super().dropEvent(event)
+            return
+        position = event.position().toPoint() \
+            if hasattr(event, "position") else QCursor.pos()
+        tab_pos = self.tabBar().mapFrom(self, position)
+        index = self.tabBar().tabAt(tab_pos)
+        self.files_dropped.emit(paths, max(index, -1))
+        event.acceptProposedAction()
 
 
 class MainWindow(QMainWindow):
@@ -89,6 +127,8 @@ class MainWindow(QMainWindow):
         self.settings = settings if settings is not None else \
             QSettings("w3xmpq", "w3xmpq")
         self.tasks = TaskManager(self)
+        self._error_pages = {}
+        self.quick_palette = None
         self._dark = theme.theme_from_settings(self.settings) == theme.DARK
         theme.apply_theme(QApplication.instance(), self._dark)
         self._build_ui()
@@ -171,6 +211,7 @@ class MainWindow(QMainWindow):
         widget = self.tabs.widget(index)
         if widget is None:
             return
+        self._clear_error(widget)
         self._save_layout(widget)
         if hasattr(widget, "shutdown"):
             widget.shutdown()
@@ -190,6 +231,9 @@ class MainWindow(QMainWindow):
                 (self.tabs.currentIndex() + step) % count)
 
     def eventFilter(self, obj, event):
+        if event.type() == QEvent.Resize and obj in self._error_pages:
+            self._error_pages[obj].setGeometry(obj.rect())
+            return False
         # Middle-click closes a tab, like a browser.
         if obj is self.tabs.tabBar() \
                 and event.type() == QEvent.MouseButtonRelease \
@@ -204,13 +248,13 @@ class MainWindow(QMainWindow):
     def _build_ui(self):
         self.setWindowTitle("w3xmpq " + __version__)
         self.resize(1180, 760)
-        self.setAcceptDrops(True)
 
-        self.tabs = QTabWidget()
+        self.tabs = DropTabs()
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.setDocumentMode(True)
         self.tabs.tabCloseRequested.connect(self._close_tab)
+        self.tabs.files_dropped.connect(self._on_dropped)
         self.tabs.currentChanged.connect(lambda _i: self._update_actions())
         self.tabs.tabBar().installEventFilter(self)
 
@@ -238,6 +282,8 @@ class MainWindow(QMainWindow):
 
         self.open_act = a("&Open\u2026", QKeySequence.Open,
                           self._open_dialog)
+        self.quick_open_act = a("&Quick open\u2026", "Ctrl+P",
+                                self._quick_open)
         self.close_act = a("&Close tab", "Ctrl+W",
                            self._close_current_tab)
         self.extract_act = a("&Extract all\u2026", "Ctrl+E",
@@ -302,6 +348,7 @@ class MainWindow(QMainWindow):
     def _build_menus(self):
         menu_file = self.menuBar().addMenu("&File")
         menu_file.addAction(self.open_act)
+        menu_file.addAction(self.quick_open_act)
         self.recent_menu = menu_file.addMenu("Open &recent")
         self.recent_menu.aboutToShow.connect(
             lambda: self._fill_recent(self.recent_menu))
@@ -457,13 +504,47 @@ class MainWindow(QMainWindow):
             view.title_changed.connect(lambda w=view: self._refresh_tab(w))
         if hasattr(view, "loaded"):
             view.loaded.connect(self._update_actions)
+            view.loaded.connect(lambda w=view: self._clear_error(w))
         if hasattr(view, "open_failed"):
             view.open_failed.connect(
                 lambda err, w=view: self._on_open_failed(w, err))
 
     def _on_open_failed(self, widget, err):
+        """Show the failure inside the tab; never block with a message box."""
         self._refresh_tab(widget)
-        QMessageBox.critical(self, "Could not open archive", err)
+        page = self._error_pages.get(widget)
+        if page is None:
+            page = OpenErrorPage(err, widget)
+            page.retry_requested.connect(
+                lambda w=widget: self._retry_open(w))
+            page.close_requested.connect(
+                lambda w=widget: self._close_tab(self.tabs.indexOf(w)))
+            widget.installEventFilter(self)
+            self._error_pages[widget] = page
+        else:
+            page.set_message(err)
+        page.setGeometry(widget.rect())
+        page.raise_()
+        page.show()
+        self.statusBar().showMessage("Could not open archive: %s" % err)
+
+    def _clear_error(self, widget):
+        page = self._error_pages.pop(widget, None)
+        if page is None:
+            return
+        try:
+            widget.removeEventFilter(self)
+        except (TypeError, RuntimeError):
+            pass
+        page.hide()
+        page.deleteLater()
+
+    def _retry_open(self, widget):
+        path = getattr(widget, "current_path", None)
+        if not path:
+            return
+        self._clear_error(widget)
+        widget.start_scan()
 
     # ------------------------------------------------- recent files
     def _fill_recent(self, menu):
@@ -513,6 +594,33 @@ class MainWindow(QMainWindow):
     def _batch(self):
         self.open_batch()
 
+    # ------------------------------------------------------- quick open
+    def _quick_open(self):
+        view = self.view()
+        entries = getattr(view, "current_entries", None) if view else None
+        if not entries:
+            self.statusBar().showMessage(
+                "Quick open needs an archive with scanned files.")
+            return
+        pairs = []
+        for entry in entries:
+            name = entry.get("name") or filetypes.entry_name(entry)
+            if name:
+                pairs.append((name, filetypes.display_name_cached(entry)))
+        if not pairs:
+            self.statusBar().showMessage("No named files in this archive.")
+            return
+        if self.quick_palette is None:
+            self.quick_palette = QuickOpenPalette()
+            self.quick_palette.picked.connect(self._quick_open_picked)
+        self.quick_palette.set_entries(pairs)
+        self.quick_palette.show_at(QCursor.pos())
+
+    def _quick_open_picked(self, path):
+        view = self.view()
+        if isinstance(view, ArchiveView):
+            view.jump_to(path)
+
     # ------------------------------------------------------------ about
     def _about(self):
         QMessageBox.about(
@@ -526,42 +634,16 @@ class MainWindow(QMainWindow):
             "github.com/kissanima/w3xmpq</a>" % __version__)
 
     # -------------------------------------------------------- drag & drop
-    def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
-            self.welcome.set_hot(True)
-            self.statusBar().showMessage(
-                "Drop to open \u2014 or drop onto a tab to compare")
-
-    def dragMoveEvent(self, event):
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
-
-    def dragLeaveEvent(self, event):
-        self.welcome.set_hot(False)
-        super().dragLeaveEvent(event)
-
-    def dropEvent(self, event):
-        paths = [u.toLocalFile() for u in event.mimeData().urls()
-                 if u.isLocalFile()]
-        self.welcome.set_hot(False)
-        if paths:
-            event.acceptProposedAction()
-            self._on_dropped(paths)
-
-    def _on_dropped(self, paths):
+    def _on_dropped(self, paths, tab_index=-1):
         paths = [p for p in paths
                  if os.path.splitext(p)[1].lower() in ARCHIVE_EXT]
         if not paths:
             return
-        # Dropping a second map *onto a tab* means "compare these two".
-        # QCursor gives the global position even for events delivered to
-        # the central stack rather than to the window.
-        bar = self.tabs.tabBar()
-        index = bar.tabAt(bar.mapFromGlobal(QCursor.pos())) \
-            if self.tabs.count() else -1
-        if index >= 0:
-            target = self.tabs.widget(index)
+        # Dropping a second map *onto an archive tab* means "compare
+        # these two".  DropArea handles the welcome page / body; DropTabs
+        # supplies the tab index for drops on the tab bar.
+        if tab_index >= 0:
+            target = self.tabs.widget(tab_index)
             if isinstance(target, ArchiveView) and target.current_path:
                 self.open_diff(target.current_path, paths[0])
                 self._open_many(paths[1:])
