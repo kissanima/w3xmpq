@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Changed — unresolved texture geosets hidden by default
+- Model previews now hide geosets whose texture reference cannot be decoded.
+  Warcraft III effect models such as `Abilities\Weapons\Bolt\BoltImpact.mdx`
+  use textured quads for impacts, trails and billboards; without BLP pixels
+  they look like solid planes. They are no longer drawn as opaque fallback
+  geometry by default.
+- The model header shows `HIDDEN N` and the status bar reports how many
+  unresolved-texture geosets are filtered. **Hide FX** in the model controls
+  is checked by default and can be unchecked to inspect the raw geometry.
+- Geosets without a texture path are kept: they may be team-colour or solid
+  geometry. Animation, bone overlay and frame scrubbing continue to work on
+  the filtered mesh. This affects only the preview, not FBX export, replay or
+  simulation state.
+
 ### New — animation preview with bone overlay
 - Selecting a model now lists its named MDX sequences and adds **sequence**,
   **Play/Pause**, a frame scrubber and a **Bones** toggle in a dedicated strip
@@ -103,7 +117,8 @@
   and their commit hashes are collected in one development snapshot table.
 
 ### Verified
-- 172 tests pass, including both BLP JPEG layouts, textured model preview,
+- 174 tests pass, including both BLP JPEG layouts, textured model preview,
+  default-hidden unresolved-texture geosets,
   bounded animation sampling and posed-buffer swapping, concatenated-pack
   extraction, preview-member selection, GUI navigation/export guards, a
   source guard pinning the PySide6-compatible GL calls, JPEG-BLP RGBA

@@ -603,6 +603,14 @@ class TestGuiPreview(unittest.TestCase):
         self.assertIn("Loading", view.preview.loading_label.text())
         self._wait_for_model(view)
         self.assertTrue(view.preview.model_btn.isChecked())
+        # The synth fixture's texture is not resolvable, so the new default
+        # Hide FX filter removes its geoset. The source plan is still intact.
+        self.assertEqual(view.preview._model_source_mesh['included_geosets'], 1)
+        self.assertEqual(view.preview._model_source_mesh['triangle_count'], 2)
+        self.assertEqual(len(view.preview.model_view.mesh['hidden_geosets']), 1)
+        self.assertEqual(view.preview.model_view.mesh['included_geosets'], 0)
+        self.assertEqual(view.preview.model_view.mesh['triangle_count'], 0)
+        view.preview.hide_fx_btn.setChecked(False)
         self.assertEqual(view.preview.model_view.mesh['included_geosets'], 1)
         self.assertEqual(view.preview.model_view.mesh['triangle_count'], 2)
         self.assertIsNone(view.preview._text)

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 import hashlib
+import re
 from collections import OrderedDict
 
 from ..core import filetypes
@@ -28,6 +29,7 @@ from . import theme
 from .jass_highlight import JassHighlighter, is_jass
 from .model_preview_data import (Mdx2FbxError, build_animation_mesh,
                                  build_preview_mesh, empty_preview_mesh,
+                                 filter_unresolved_textures,
                                  load_preview_texture, preview_archive_paths)
 from .model_view import ModelView
 
@@ -115,6 +117,8 @@ class PreviewPane(QWidget):
         self._texture_cache = OrderedDict()
         self._archive_path = None
         self._model_mesh = empty_preview_mesh()
+        self._model_source_mesh = empty_preview_mesh()
+        self._model_textures = {}
         self._model_name = ""
         self._model_data = b""
         self._model_blob = b""
@@ -190,6 +194,17 @@ class PreviewPane(QWidget):
         self.pack_label.setToolTip("Concatenated MDX members in this file")
         hbox.addWidget(self.pack_label)
 
+        self.hide_fx_btn = QPushButton("Hide FX")
+        self.hide_fx_btn.setCheckable(True)
+        self.hide_fx_btn.setChecked(True)
+        self.hide_fx_btn.setMaximumWidth(66)
+        self.hide_fx_btn.setToolTip(
+            "Hide geosets with unresolved textures (effect quads)")
+        theme.set_role(self.hide_fx_btn, "ghost")
+        self.hide_fx_btn.toggled.connect(
+            lambda _on: self._apply_texture_filter())
+        hbox.addWidget(self.hide_fx_btn)
+
         self.wire_btn = QPushButton("Wire")
         self.wire_btn.setCheckable(True)
         self.wire_btn.setToolTip("Toggle wireframe rendering")
@@ -211,8 +226,9 @@ class PreviewPane(QWidget):
             lambda: self.model_export_requested.emit(self._export_entry()))
         hbox.addWidget(self.export_model_btn)
         self._model_controls = (self.prev_model_btn, self.next_model_btn,
-                                self.pack_label, self.wire_btn,
-                                self.reset_btn, self.export_model_btn)
+                                self.pack_label, self.hide_fx_btn,
+                                self.wire_btn, self.reset_btn,
+                                self.export_model_btn)
         self._show_model_controls(False)
 
         self.copy_btn = QPushButton("Copy")
@@ -349,6 +365,8 @@ class PreviewPane(QWidget):
         self._text = self._hex = None
         self._preview_message = ""
         self._model_mesh = empty_preview_mesh()
+        self._model_source_mesh = empty_preview_mesh()
+        self._model_textures = {}
         self._model_name = ""
         self._model_data = b""
         self._model_blob = b""
@@ -397,6 +415,8 @@ class PreviewPane(QWidget):
             self._queue_model(name, data)
             return
         self._model_mesh = empty_preview_mesh()
+        self._model_source_mesh = empty_preview_mesh()
+        self._model_textures = {}
         self.model_view.clear()
         self._show_model_controls(False)
         if kind.key == "texture":
@@ -483,6 +503,39 @@ class PreviewPane(QWidget):
             view = getattr(self, "model_view", None)
             if view is not None:
                 view.set_bones_visible(False)
+
+    def _hidden_indicator(self, hidden):
+        text = re.sub(r" · HIDDEN \d+", "", self.type_label.text())
+        if hidden:
+            text += " · HIDDEN %d" % len(hidden)
+        self.type_label.setText(text)
+
+    def _apply_texture_filter(self):
+        """Rebuild the visible mesh when Hide FX is toggled."""
+        source = self._model_source_mesh
+        if not source or not source.get("included_geosets"):
+            return
+        visible = filter_unresolved_textures(
+            source, self._model_textures, hide=self.hide_fx_btn.isChecked())
+        self._model_mesh = visible
+        self.model_view.update_pose(visible)
+        if self._animation_plan:
+            self._apply_animation_frame()
+        hidden = visible.get("hidden_geosets", ())
+        self._hidden_indicator(hidden)
+        source_hidden = [
+            item for item in source.get("geoset_ranges", ())
+            if str(item.get("texture") or "").strip()
+            and str(item.get("texture")) not in self._model_textures
+        ]
+        entry = self.entry or {}
+        label = filetypes.display_name_cached(entry) or "Model"
+        if source_hidden:
+            action = "hiding" if self.hide_fx_btn.isChecked() else "showing"
+            self.status.emit("%s — %s %d unresolved-texture geoset(s)"
+                             % (label, action, len(source_hidden)))
+        else:
+            self.status.emit("%s — no unresolved-texture geosets" % label)
 
     def _queue_model(self, name, data, index=0):
         """Show a loading page, then build the mesh on the next event tick."""
@@ -684,6 +737,8 @@ class PreviewPane(QWidget):
                 blob = data
         except (Mdx2FbxError, ValueError, OSError) as exc:
             self._model_mesh = empty_preview_mesh()
+            self._model_source_mesh = empty_preview_mesh()
+            self._model_textures = {}
             self._model_blob = b""
             self._preview_message = "Could not render %s:\n%s" % (
                 name or "model", exc)
@@ -693,13 +748,18 @@ class PreviewPane(QWidget):
             self.preview.setPlainText(self._preview_message)
             self.status.emit("Could not render model: %s" % exc)
             return False
-        self._model_mesh = mesh
+        source_mesh = mesh
+        self._model_source_mesh = source_mesh
         self._model_blob = blob
-        textures = self._mesh_textures(mesh)
-        self.model_view.set_mesh(mesh, textures)
+        textures = self._mesh_textures(source_mesh)
+        self._model_textures = textures
+        visible_mesh = filter_unresolved_textures(
+            source_mesh, textures, hide=self.hide_fx_btn.isChecked())
+        self._model_mesh = visible_mesh
+        self.model_view.set_mesh(visible_mesh, textures)
         self.model_view.set_mode("wire" if self.wire_btn.isChecked()
                                  else "solid")
-        self._load_animation(blob, mesh, textures)
+        self._load_animation(blob, visible_mesh, textures)
         self._mode = "model"
         self.model_btn.setChecked(True)
         self._show_model_controls(True)
@@ -715,8 +775,8 @@ class PreviewPane(QWidget):
         entry = self.entry or {"name": name, "data": data}
         kind = filetypes.detect_cached(entry)
         detail = "%s %s · %d geoset(s), %d tris" % (
-            kind.label, kind.ext, mesh["included_geosets"],
-            mesh["triangle_count"])
+            kind.label, kind.ext, source_mesh["included_geosets"],
+            source_mesh["triangle_count"])
         if pack_count > 1:
             detail += " · member %d/%d" % (pack_index + 1, pack_count)
         texture_total = len({
@@ -730,11 +790,16 @@ class PreviewPane(QWidget):
             detail += " · ANIM %d/%d" % (
                 self._animation_plan["sequence"]["index"] + 1,
                 self._animation_plan["frame_count"])
+        hidden = visible_mesh.get("hidden_geosets", ())
+        if hidden:
+            detail += " · HIDDEN %d" % len(hidden)
         self.type_label.setText(detail)
         note = ("sampled animation with node/bone overlay"
                 if self._animation_plan
                 else "rest pose; no animation sequences")
-        if mesh["truncated"]:
+        if hidden:
+            note += "; %d unresolved-texture geoset(s) hidden" % len(hidden)
+        if source_mesh["truncated"]:
             note += "; export truncated by limits"
         if pack_count > 1:
             note += "; exporting this pack member only"
@@ -872,7 +937,7 @@ class PreviewPane(QWidget):
         for w in (self.name_label, self.type_label, self.find_btn,
                   self.text_btn, self.hex_btn, self.copy_btn, self.save_btn,
                   self.find_count, self.play_btn, self.frame_label,
-                  self.bone_btn):
+                  self.bone_btn, self.hide_fx_btn):
             theme.repolish(w)
         if self.entry is not None:
             self._apply_highlighter(self._mode == "text" and

@@ -14,7 +14,8 @@ from test_mdx2fbx import build_mdx  # noqa: E402
 from w3xmpq.core.mdx2fbx import Mdx2FbxError  # noqa: E402
 from w3xmpq.core.names import guess_name  # noqa: E402
 from w3xmpq.gui.model_preview_data import (SCHEMA, build_preview_mesh,  # noqa: E402
-                                           empty_preview_mesh)
+                                           empty_preview_mesh,
+                                           filter_unresolved_textures)
 
 
 class TestModelPreviewData(unittest.TestCase):
@@ -138,6 +139,53 @@ class TestModelPreviewData(unittest.TestCase):
                      'self.bone_btn'):
             self.assertIn(name, bar)
         self.assertIn('self._animation_controls = (self.anim_bar,', source)
+
+    def test_unresolved_texture_geosets_are_filtered(self):
+        mesh = {
+            'positions': [0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                          2.0, 0.0, 0.0, 3.0, 0.0, 0.0],
+            'normals': [0.0, 0.0, 1.0] * 4,
+            'colors': [1.0, 1.0, 1.0, 1.0] * 4,
+            'uvs': [0.0, 0.0] * 4,
+            'indices': [0, 1, 0, 2, 3, 2],
+            'wire_indices': [0, 1, 1, 0, 2, 3, 3, 2],
+            'geoset_ranges': [
+                {'geoset': 0, 'vertex_start': 0, 'vertex_count': 2,
+                 'index_start': 0, 'index_count': 3,
+                 'wire_start': 0, 'wire_count': 4, 'texture': 'ok.blp'},
+                {'geoset': 1, 'vertex_start': 2, 'vertex_count': 2,
+                 'index_start': 3, 'index_count': 3,
+                 'wire_start': 4, 'wire_count': 4, 'texture': 'missing.blp'},
+            ],
+            'bounds': {'min': [0.0, 0.0, 0.0], 'max': [3.0, 0.0, 0.0]},
+            'center': [1.5, 0.0, 0.0], 'radius': 1.5,
+            'included_geosets': 2, 'vertex_count': 4, 'triangle_count': 2,
+        }
+        filtered = filter_unresolved_textures(mesh, {'ok.blp': {}})
+        self.assertEqual(filtered['included_geosets'], 1)
+        self.assertEqual(filtered['triangle_count'], 1)
+        self.assertEqual(filtered['positions'], mesh['positions'][:6])
+        self.assertEqual(filtered['indices'], [0, 1, 0])
+        self.assertEqual([item['geoset']
+                          for item in filtered['geoset_ranges']], [0])
+        self.assertEqual(filtered['hidden_geosets'],
+                         [{'geoset': 1, 'texture': 'missing.blp'}])
+        self.assertTrue(filtered['texture_filtered'])
+        self.assertEqual(mesh['included_geosets'], 2)
+        self.assertEqual(filter_unresolved_textures(
+            mesh, {'ok.blp': {}}, hide=False), mesh)
+
+    def test_hide_fx_is_default_in_the_model_header(self):
+        path = os.path.abspath(os.path.join(
+            _HERE, '..', 'src', 'w3xmpq', 'gui', 'preview_pane.py'))
+        with open(path, encoding='utf-8') as handle:
+            source = handle.read()
+        header = source.split('header = QFrame()', 1)[1].split(
+            'header.setSizePolicy', 1)[0]
+        self.assertIn('self.hide_fx_btn = QPushButton("Hide FX")', header)
+        self.assertIn('self.hide_fx_btn.setChecked(True)', header)
+        self.assertIn('self.hide_fx_btn.toggled.connect', header)
+        self.assertIn('self.hide_fx_btn,', header)
 
 
 if __name__ == '__main__':

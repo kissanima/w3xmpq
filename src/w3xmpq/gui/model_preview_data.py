@@ -7,6 +7,8 @@ This module is deliberately Qt-free. It turns a bounded geometry plan from
 can swap in one posed frame from ``core.mdx_animation.sample_animation``. It is
 a presentation adapter only: no archive writes, no FBX temp file and no claim
 that the preview resolves effects or has screenshot parity with Warcraft III.
+Geosets whose texture reference cannot be decoded can be hidden so effect-only
+quads do not appear as solid planes.
 """
 
 import hashlib
@@ -263,6 +265,119 @@ def build_preview_mesh(data, model_index=0,
     }
 
 
+def filter_unresolved_textures(mesh, textures, hide=True):
+    """Hide geosets whose texture reference did not decode.
+
+    Warcraft III effect models often use textured quads for impacts, trails and
+    billboards. Without BLP pixels those quads look like solid planes in the
+    preview, even though the game draws them only as brief transparent effects.
+    A geoset with no texture path is kept: it may be team colour or solid
+    geometry. The input mesh is never mutated.
+    """
+    if not mesh or not hide:
+        return mesh
+    ranges = mesh.get("geoset_ranges") or ()
+    hidden = []
+    keep = []
+    for item in ranges:
+        path = str(item.get("texture") or "").strip()
+        if path and path not in (textures or {}):
+            hidden.append({"geoset": item.get("geoset"), "texture": path})
+        else:
+            keep.append(item)
+    if not hidden:
+        return mesh
+
+    out = dict(mesh)
+    positions = []
+    normals = []
+    colours = []
+    uvs = []
+    indices = []
+    wire_indices = []
+    vertex_map = {}
+    src_positions = mesh.get("positions") or ()
+    src_normals = mesh.get("normals") or ()
+    src_colours = mesh.get("colors") or ()
+    src_uvs = mesh.get("uvs") or ()
+    src_indices = mesh.get("indices") or ()
+    src_wire = mesh.get("wire_indices") or ()
+    kept_ranges = []
+
+    for item in keep:
+        old_start = int(item.get("vertex_start", 0))
+        old_count = int(item.get("vertex_count", 0))
+        new_start = len(positions) // 3
+        for offset in range(old_count):
+            vertex_map[old_start + offset] = new_start + offset
+        positions.extend(src_positions[old_start * 3:(old_start + old_count) * 3])
+        normals.extend(src_normals[old_start * 3:(old_start + old_count) * 3])
+        colours.extend(src_colours[old_start * 4:(old_start + old_count) * 4])
+        uvs.extend(src_uvs[old_start * 2:(old_start + old_count) * 2])
+
+        index_start = len(indices)
+        for value in src_indices[int(item.get("index_start", 0)):
+                                 int(item.get("index_start", 0)) +
+                                 int(item.get("index_count", 0))]:
+            mapped = vertex_map.get(int(value))
+            if mapped is not None:
+                indices.append(mapped)
+        wire_start = len(wire_indices)
+        for value in src_wire[int(item.get("wire_start", 0)):
+                              int(item.get("wire_start", 0)) +
+                              int(item.get("wire_count", 0))]:
+            mapped = vertex_map.get(int(value))
+            if mapped is not None:
+                wire_indices.append(mapped)
+
+        new_range = dict(item)
+        new_range["vertex_start"] = new_start
+        new_range["index_start"] = index_start
+        new_range["index_count"] = len(indices) - index_start
+        new_range["wire_start"] = wire_start
+        new_range["wire_count"] = len(wire_indices) - wire_start
+        kept_ranges.append(new_range)
+
+    low = [float("inf")] * 3
+    high = [float("-inf")] * 3
+    for at in range(0, len(positions), 3):
+        for axis in range(3):
+            value = float(positions[at + axis])
+            low[axis] = min(low[axis], value)
+            high[axis] = max(high[axis], value)
+    if not math.isfinite(low[0]):
+        low = high = [0.0, 0.0, 0.0]
+    center = [(low[i] + high[i]) / 2.0 for i in range(3)]
+    radius = math.sqrt(sum((high[i] - low[i]) ** 2
+                           for i in range(3))) / 2.0
+    if not math.isfinite(radius) or radius <= 0.0:
+        radius = 1.0
+
+    note = "hidden %d geoset(s) with unresolved texture(s)" % len(hidden)
+    unresolved = list(mesh.get("unresolved", ()))
+    if note not in unresolved:
+        unresolved.append(note)
+    out.update({
+        "positions": positions,
+        "normals": normals,
+        "colors": colours,
+        "uvs": uvs,
+        "indices": indices,
+        "wire_indices": wire_indices,
+        "geoset_ranges": kept_ranges,
+        "bounds": {"min": low, "max": high},
+        "center": center,
+        "radius": radius,
+        "included_geosets": len(keep),
+        "vertex_count": len(positions) // 3,
+        "triangle_count": len(indices) // 3,
+        "hidden_geosets": hidden,
+        "texture_filtered": True,
+        "unresolved": unresolved,
+    })
+    return out
+
+
 def _dequantise(values, scale):
     factor = 1.0 / float(scale or 1)
     return [int(value) * factor for value in values or ()]
@@ -367,6 +482,8 @@ def empty_preview_mesh(message=""):
         "pack_bytes": 0,
         "geoset_count": 0,
         "included_geosets": 0,
+        "hidden_geosets": [],
+        "texture_filtered": False,
         "vertex_count": 0,
         "triangle_count": 0,
         "truncated": False,
@@ -376,5 +493,6 @@ def empty_preview_mesh(message=""):
 
 
 __all__ = ["SCHEMA", "Mdx2FbxError", "build_preview_mesh",
-           "build_animation_mesh", "empty_preview_mesh",
-           "load_preview_texture", "preview_archive_paths"]
+           "build_animation_mesh", "filter_unresolved_textures",
+           "empty_preview_mesh", "load_preview_texture",
+           "preview_archive_paths"]
