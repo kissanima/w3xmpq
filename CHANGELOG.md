@@ -8,8 +8,9 @@
   with the existing BLP reader and samples them through the model's first UV
   set in the OpenGL preview.
 - Unresolved textures keep the previous deterministic hashed-colour fallback;
-  wire mode stays untextured. Verified on the real Kobold model: both
-  `Kobold.blp` and `Textures\gutz.blp` decode for 7 geosets / 394 triangles.
+  wire mode stays untextured. The model header now shows `TEX resolved/total`.
+  Verified on the real Kobold model: both `Kobold.blp` and `Textures\gutz.blp`
+  decode for 7 geosets / 394 triangles.
 
 ### New — concatenated MDX model packs
 - Some `War3.mpq` members (for example `T.mpq`) are concatenated `MDLX`

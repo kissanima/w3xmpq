@@ -462,9 +462,6 @@ class PreviewPane(QWidget):
                     self._texture_cache.popitem(last=False)
             if value:
                 textures[path] = value
-        if wanted:
-            self.status.emit("Preview textures: %d/%d" %
-                             (len(textures), len(wanted)))
         return textures
 
     def _show_model(self, name, data, index=0):
@@ -499,7 +496,8 @@ class PreviewPane(QWidget):
             return False
         self._model_mesh = mesh
         self._model_blob = blob
-        self.model_view.set_mesh(mesh, self._mesh_textures(mesh))
+        textures = self._mesh_textures(mesh)
+        self.model_view.set_mesh(mesh, textures)
         self.model_view.set_mode("wire" if self.wire_btn.isChecked()
                                  else "solid")
         self._mode = "model"
@@ -521,6 +519,13 @@ class PreviewPane(QWidget):
             mesh["triangle_count"])
         if pack_count > 1:
             detail += " · member %d/%d" % (pack_index + 1, pack_count)
+        texture_total = len({
+            str(item.get("texture") or "").strip()
+            for item in mesh.get("geoset_ranges", ())
+            if str(item.get("texture") or "").strip()
+        })
+        if texture_total:
+            detail += " · TEX %d/%d" % (len(textures), texture_total)
         self.type_label.setText(detail)
         note = "rest pose; no animation or textures"
         if mesh["truncated"]:
