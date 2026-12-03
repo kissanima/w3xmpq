@@ -188,9 +188,14 @@ def build_preview_mesh(data, model_index=0,
                    % geo.get("index", included - 1)
             if note not in unresolved:
                 unresolved.append(note)
-        colour = _slot_colour(geo.get("texture_slots", []),
-                              geo.get("index", included - 1))
-        texture = _slot_texture(geo.get("texture_slots", []))
+        slots = geo.get("texture_slots", [])
+        colour = _slot_colour(slots, geo.get("index", included - 1))
+        texture = _slot_texture(slots)
+        effect_like = (vertex_count <= 16 and (
+            any(slot.get("team_colour") or slot.get("replaceable_id")
+                for slot in slots)
+            or any(int(slot.get("filter_mode", 0)) in (2, 3, 4, 5, 6)
+                   for slot in slots)))
         base_vertex = len(positions) // 3
         start_index = len(indices)
         start_wire = len(wire_indices)
@@ -225,6 +230,7 @@ def build_preview_mesh(data, model_index=0,
             "wire_count": len(wire_indices) - start_wire,
             "colour": colour,
             "texture": texture,
+            "effect_like": effect_like,
         })
 
     bounds = plan.get("bounds") or {}
@@ -271,8 +277,10 @@ def filter_unresolved_textures(mesh, textures, hide=True):
     Warcraft III effect models often use textured quads for impacts, trails and
     billboards. Without BLP pixels those quads look like solid planes in the
     preview, even though the game draws them only as brief transparent effects.
-    A geoset with no texture path is kept: it may be team colour or solid
-    geometry. The input mesh is never mutated.
+    Small team-colour/blend geosets are effect quads too, even when their base
+    texture resolves. A geoset with no texture path and no effect markers is
+    kept: it may be team-colour or solid geometry. The input mesh is never
+    mutated.
     """
     if not mesh or not hide:
         return mesh
@@ -281,8 +289,14 @@ def filter_unresolved_textures(mesh, textures, hide=True):
     keep = []
     for item in ranges:
         path = str(item.get("texture") or "").strip()
+        reason = None
         if path and path not in (textures or {}):
-            hidden.append({"geoset": item.get("geoset"), "texture": path})
+            reason = "unresolved_texture"
+        elif item.get("effect_like"):
+            reason = "effect_quad"
+        if reason:
+            hidden.append({"geoset": item.get("geoset"), "texture": path,
+                           "reason": reason})
         else:
             keep.append(item)
     if not hidden:
@@ -353,7 +367,7 @@ def filter_unresolved_textures(mesh, textures, hide=True):
     if not math.isfinite(radius) or radius <= 0.0:
         radius = 1.0
 
-    note = "hidden %d geoset(s) with unresolved texture(s)" % len(hidden)
+    note = "hidden %d geoset(s) as unresolved/effect quads" % len(hidden)
     unresolved = list(mesh.get("unresolved", ()))
     if note not in unresolved:
         unresolved.append(note)

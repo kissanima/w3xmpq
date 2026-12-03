@@ -3,11 +3,12 @@
 ## Unreleased
 
 ### Changed — unresolved texture geosets hidden by default
-- Model previews now hide geosets whose texture reference cannot be decoded.
-  Warcraft III effect models such as `Abilities\Weapons\Bolt\BoltImpact.mdx`
-  use textured quads for impacts, trails and billboards; without BLP pixels
-  they look like solid planes. They are no longer drawn as opaque fallback
-  geometry by default.
+- Model previews now hide geosets whose texture reference cannot be decoded,
+  plus small team-colour/blend geosets that are effect quads even when their
+  base texture resolves. Warcraft III models such as
+  `Abilities\Weapons\Bolt\BoltImpact.mdx` and `Units\Undead\Skeleton\Skeleton.mdx`
+  use textured quads for impacts, trails, glows and billboards; the preview no
+  longer draws them as solid planes by default.
 - The model header shows `HIDDEN N` and the status bar reports how many
   unresolved-texture geosets are filtered. **Hide FX** in the model controls
   is checked by default and can be unchecked to inspect the raw geometry.

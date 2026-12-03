@@ -169,9 +169,19 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertEqual([item['geoset']
                           for item in filtered['geoset_ranges']], [0])
         self.assertEqual(filtered['hidden_geosets'],
-                         [{'geoset': 1, 'texture': 'missing.blp'}])
+                         [{'geoset': 1, 'texture': 'missing.blp',
+                           'reason': 'unresolved_texture'}])
         self.assertTrue(filtered['texture_filtered'])
         self.assertEqual(mesh['included_geosets'], 2)
+        effect_mesh = dict(mesh)
+        effect_mesh['geoset_ranges'] = [dict(item)
+                                        for item in mesh['geoset_ranges']]
+        effect_mesh['geoset_ranges'][1]['effect_like'] = True
+        effect = filter_unresolved_textures(
+            effect_mesh, {'ok.blp': {}, 'missing.blp': {}})
+        self.assertEqual(effect['hidden_geosets'][0]['reason'],
+                         'effect_quad')
+        self.assertEqual(effect['triangle_count'], 1)
         self.assertEqual(filter_unresolved_textures(
             mesh, {'ok.blp': {}}, hide=False), mesh)
 

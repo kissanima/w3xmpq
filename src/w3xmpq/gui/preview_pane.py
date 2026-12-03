@@ -525,17 +525,19 @@ class PreviewPane(QWidget):
         self._hidden_indicator(hidden)
         source_hidden = [
             item for item in source.get("geoset_ranges", ())
-            if str(item.get("texture") or "").strip()
-            and str(item.get("texture")) not in self._model_textures
+            if ((str(item.get("texture") or "").strip()
+                 and str(item.get("texture")) not in self._model_textures)
+                or item.get("effect_like"))
         ]
         entry = self.entry or {}
         label = filetypes.display_name_cached(entry) or "Model"
         if source_hidden:
             action = "hiding" if self.hide_fx_btn.isChecked() else "showing"
-            self.status.emit("%s — %s %d unresolved-texture geoset(s)"
+            self.status.emit("%s — %s %d effect/unresolved-texture geoset(s)"
                              % (label, action, len(source_hidden)))
         else:
-            self.status.emit("%s — no unresolved-texture geosets" % label)
+            self.status.emit("%s — no effect/unresolved-texture geosets"
+                             % label)
 
     def _queue_model(self, name, data, index=0):
         """Show a loading page, then build the mesh on the next event tick."""
@@ -798,7 +800,8 @@ class PreviewPane(QWidget):
                 if self._animation_plan
                 else "rest pose; no animation sequences")
         if hidden:
-            note += "; %d unresolved-texture geoset(s) hidden" % len(hidden)
+            note += "; %d effect/unresolved-texture geoset(s) hidden" \
+                % len(hidden)
         if source_mesh["truncated"]:
             note += "; export truncated by limits"
         if pack_count > 1:
