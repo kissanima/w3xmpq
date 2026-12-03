@@ -25,6 +25,13 @@
   keep the original stitch. The measured YMCK→CMYK correction is unchanged;
   Kobold Geomancer now decodes as a purple/gold/pink unit texture.
 
+### Fixed — textured preview GL upload
+- `QOpenGLTexture.setData(QImage)` did not reliably allocate storage under
+  PySide6, and name-based integer uniform writes left `uTextured` at 0. The
+  preview now declares RGBA8 storage explicitly and sets `uTexture` /
+  `uTextured` by location with `glUniform1i`. Kobold Geomancer now renders
+  its real purple/gold texture instead of the hashed fallback palette.
+
 ### New — concatenated MDX model packs
 - Some `War3.mpq` members (for example `T.mpq`) are concatenated `MDLX`
   blobs, not MPQ archives or single models. The preview now detects each

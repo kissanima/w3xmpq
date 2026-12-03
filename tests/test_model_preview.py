@@ -90,6 +90,12 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertIn('uniform sampler2D uTexture;', source)
         self.assertIn('QOpenGLTexture', source)
         self.assertIn('def _upload_textures(', source)
+        # PySide6 needs explicit RGBA8 storage and location-based integer
+        # uniforms; name-based setUniformValue left uTextured at 0.
+        self.assertIn('allocateStorage()', source)
+        self.assertIn('glUniform1i', source)
+        self.assertNotIn('setUniformValue("uTextured"', source)
+        self.assertNotIn('setUniformValue("uTexture"', source)
 
     def test_gl_upload_uses_current_context(self):
         # A real selection runs outside paintGL; uploading without an active

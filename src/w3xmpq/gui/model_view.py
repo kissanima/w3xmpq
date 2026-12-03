@@ -225,14 +225,23 @@ class ModelView(QOpenGLWidget):
             if width <= 0 or height <= 0 or len(raw) < width * height * 4:
                 continue
             image = QImage(raw, width, height, QImage.Format_RGBA8888).copy()
+            if image.isNull():
+                continue
+            # PySide6 does not reliably auto-allocate storage from setData(QImage).
+            # Declare RGBA8 explicitly before uploading the bytes.
             texture = QOpenGLTexture(QOpenGLTexture.Target2D)
+            texture.setFormat(QOpenGLTexture.TextureFormat.RGBA8_UNorm)
+            texture.setSize(width, height)
+            texture.allocateStorage()
             texture.setMinificationFilter(QOpenGLTexture.Linear)
             texture.setMagnificationFilter(QOpenGLTexture.Linear)
             texture.setWrapMode(QOpenGLTexture.DirectionS,
                                 QOpenGLTexture.Repeat)
             texture.setWrapMode(QOpenGLTexture.DirectionT,
                                 QOpenGLTexture.Repeat)
-            texture.setData(image)
+            texture.setData(QOpenGLTexture.PixelFormat.RGBA,
+                            QOpenGLTexture.PixelType.UInt8,
+                            image.constBits())
             self._textures[name] = texture
             self._texture_bytes[name] = raw
 
@@ -322,9 +331,13 @@ class ModelView(QOpenGLWidget):
 
         self._program.bind()
         self._program.setUniformValue("uMvp", projection * view)
-        self._program.setUniformValue("uTexture", 0)
+        texture_unit = self._locations.get("texture", -1)
+        if texture_unit >= 0:
+            self._gl.glUniform1i(texture_unit, 0)
         if self.mode == "wire" and self._wire_count:
-            self._program.setUniformValue("uTextured", 0)
+            textured = self._locations.get("textured", -1)
+            if textured >= 0:
+                self._gl.glUniform1i(textured, 0)
             self._bind_attribute("position", self._wire_position, 3)
             self._bind_attribute("normal", self._wire_normal, 3)
             self._bind_attribute("colour", self._wire_colour, 4)
@@ -337,11 +350,14 @@ class ModelView(QOpenGLWidget):
             self._bind_attribute("uv", self._uv, 2)
             for segment in self._segments:
                 texture = self._textures.get(segment["texture"])
+                textured = self._locations.get("textured", -1)
                 if texture is not None:
                     texture.bind()
-                    self._program.setUniformValue("uTextured", 1)
+                    if textured >= 0:
+                        self._gl.glUniform1i(textured, 1)
                 else:
-                    self._program.setUniformValue("uTextured", 0)
+                    if textured >= 0:
+                        self._gl.glUniform1i(textured, 0)
                 self._gl.glDrawArrays(GL_TRIANGLES, segment["start"],
                                       segment["count"])
                 if texture is not None:
