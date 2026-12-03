@@ -123,7 +123,8 @@ def open_folder(path):
     """Reveal `path` in the system file manager."""
     import subprocess
     import sys
-    folder = os.path.dirname(os.path.abspath(path))
+    target = os.path.abspath(path)
+    folder = target if os.path.isdir(target) else os.path.dirname(target)
     if sys.platform.startswith("win"):
         os.startfile(folder)                            # noqa: S606
     elif sys.platform == "darwin":

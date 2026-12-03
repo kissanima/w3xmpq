@@ -15,11 +15,13 @@ task manager owns the worker references until each thread has really
 finished, which is what keeps Qt from tearing down a live QThread.
 """
 
+import os
+
 from PySide6.QtCore import QThread, Signal
 
 from ..core.extract import extract_archive, scan_archive
 from ..core.diff import diff_archives
-from ..core.batch import batch_extract
+from ..core.batch import batch_extract, find_archives
 from ..core.mpq_write import rebuild_map
 
 
@@ -109,17 +111,41 @@ class DiffWorker(_Worker):
 
 
 class BatchWorker(_Worker):
+    """Batch extraction with live per-map rows (GUI-only extension)."""
+
+    map_started = Signal(object)
+
     def __init__(self, search_dir, outdir, pattern=None, parent=None):
         super().__init__(parent)
         self.search_dir = search_dir
         self.outdir = outdir
         self.pattern = pattern
+        self.paths = []
+
+    def _record(self, n, total, path):
+        return dict(n=n, total=total, source=os.path.abspath(path),
+                    outdir="", status="running", ok=0, failed=0,
+                    error=None)
 
     def run(self):
         try:
+            self.paths = find_archives(self.search_dir)
+            total = len(self.paths)
+            self.progress.emit(0, total)
+            if self.paths:
+                self.map_started.emit(self._record(1, total, self.paths[0]))
+
+            def on_progress(done, total_seen):
+                self.progress.emit(done, total_seen)
+                # core.batch calls back *after* each archive.  Announce the
+                # next one so the table has a live row while it is running.
+                if not self._cancel and done < total and done < len(self.paths):
+                    self.map_started.emit(
+                        self._record(done + 1, total, self.paths[done]))
+
             self._emit(batch_extract(self.search_dir, self.outdir,
                                      pattern=self.pattern,
-                                     progress=self.progress.emit))
+                                     progress=on_progress))
         except Exception as e:                          # noqa: BLE001
             self.failed.emit(str(e))
 

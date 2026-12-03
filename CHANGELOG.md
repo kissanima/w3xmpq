@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed — batch tab
+- The heading is now a `headline`-role label, and the source field accepts a
+  folder dropped from the file manager. Source and output paths are still
+  remembered in settings.
+- A progress bar and live per-map rows appear during the run. `BatchWorker`
+  uses the core archive finder to announce each map through a queued
+  `map_started` signal; rows start as `running`, become `finished` on map
+  progress and are replaced by the real status/counts when the run completes.
+- The #, Recovered and Failed columns now sort numerically through a
+  `QTableWidgetItem` subclass backed by an integer UserRole. Double-click a
+  row to open its output folder; **Open output folder** and **Copy results as
+  CSV** are explicit buttons. New `tests/test_batch_view.py` adds 5 guards.
+
 ### Changed — archive view layout
 - `SummaryStrip` is now one compact row: recovery headline/detail/progress,
   **Extract ▾** (all or selection), **Analyze ▾** (rebuild, export table, open
