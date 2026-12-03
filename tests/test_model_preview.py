@@ -121,6 +121,24 @@ class TestModelPreviewData(unittest.TestCase):
         self.assertIn('self._with_current_context(', source)
         self.assertIn('def update_pose(self, mesh):', source)
 
+    def test_animation_controls_are_below_the_viewport(self):
+        path = os.path.abspath(os.path.join(
+            _HERE, '..', 'src', 'w3xmpq', 'gui', 'preview_pane.py'))
+        with open(path, encoding='utf-8') as handle:
+            source = handle.read()
+        header = source.split('header = QFrame()', 1)[1].split(
+            'header.setSizePolicy', 1)[0]
+        bar = source.split('self.anim_bar = QFrame()', 1)[1].split(
+            'layout.addWidget(self.anim_bar)', 1)[0]
+        self.assertNotIn('self.seq_combo', header)
+        self.assertNotIn('self.play_btn', header)
+        self.assertNotIn('self.anim_slider', header)
+        for name in ('self.seq_combo', 'self.play_btn',
+                     'self.anim_slider', 'self.frame_label',
+                     'self.bone_btn'):
+            self.assertIn(name, bar)
+        self.assertIn('self._animation_controls = (self.anim_bar,', source)
+
 
 if __name__ == '__main__':
     unittest.main()

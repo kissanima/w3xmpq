@@ -4,9 +4,10 @@
 
 ### New — animation preview with bone overlay
 - Selecting a model now lists its named MDX sequences and adds **sequence**,
-  **Play/Pause**, a frame scrubber and a **Bones** toggle to the model header.
-  Playback swaps in bounded pre-sampled posed vertices; scrubbing is instant
-  after the first sample of a sequence.
+  **Play/Pause**, a frame scrubber and a **Bones** toggle in a dedicated strip
+  below the model viewport (the file header stays uncluttered). Playback swaps
+  in bounded pre-sampled posed vertices; scrubbing is instant after the first
+  sample of a sequence.
 - A new package-only `core.mdx_animation` sampler decodes `SEQS`, `PIVT`,
   `BONE` / `HELP` node tracks and geoset skinning groups, then applies the
   measured WC3 rule (model-space vertices, no inverse bind, equal group
@@ -102,7 +103,7 @@
   and their commit hashes are collected in one development snapshot table.
 
 ### Verified
-- 171 tests pass, including both BLP JPEG layouts, textured model preview,
+- 172 tests pass, including both BLP JPEG layouts, textured model preview,
   bounded animation sampling and posed-buffer swapping, concatenated-pack
   extraction, preview-member selection, GUI navigation/export guards, a
   source guard pinning the PySide6-compatible GL calls, JPEG-BLP RGBA

@@ -190,41 +190,6 @@ class PreviewPane(QWidget):
         self.pack_label.setToolTip("Concatenated MDX members in this file")
         hbox.addWidget(self.pack_label)
 
-        self.seq_combo = QComboBox()
-        self.seq_combo.setMaximumWidth(170)
-        self.seq_combo.setToolTip("Animation sequence to preview")
-        self.seq_combo.currentIndexChanged.connect(self._select_sequence)
-        hbox.addWidget(self.seq_combo)
-        self.play_btn = QPushButton("Play")
-        self.play_btn.setCheckable(True)
-        self.play_btn.setMaximumWidth(54)
-        self.play_btn.setToolTip("Play or pause the sampled sequence")
-        theme.set_role(self.play_btn, "ghost")
-        self.play_btn.toggled.connect(self._toggle_playback)
-        hbox.addWidget(self.play_btn)
-        self.anim_slider = QSlider(Qt.Horizontal)
-        self.anim_slider.setRange(0, 0)
-        self.anim_slider.setMaximumWidth(150)
-        self.anim_slider.setToolTip("Scrub sampled animation frames")
-        self.anim_slider.valueChanged.connect(self._set_animation_frame)
-        hbox.addWidget(self.anim_slider)
-        self.frame_label = QLabel("0/0")
-        theme.set_role(self.frame_label, "dim")
-        self.frame_label.setMaximumWidth(52)
-        hbox.addWidget(self.frame_label)
-        self.bone_btn = QPushButton("Bones")
-        self.bone_btn.setCheckable(True)
-        self.bone_btn.setMaximumWidth(58)
-        self.bone_btn.setToolTip("Overlay node pivots and bone links")
-        theme.set_role(self.bone_btn, "ghost")
-        self.bone_btn.toggled.connect(
-            lambda on: self.model_view.set_bones_visible(on))
-        hbox.addWidget(self.bone_btn)
-        self._animation_controls = (self.seq_combo, self.play_btn,
-                                    self.anim_slider, self.frame_label,
-                                    self.bone_btn)
-        self._show_animation_controls(False)
-
         self.wire_btn = QPushButton("Wire")
         self.wire_btn.setCheckable(True)
         self.wire_btn.setToolTip("Toggle wireframe rendering")
@@ -326,6 +291,55 @@ class PreviewPane(QWidget):
         self.preview_stack.addWidget(self.loading_page)
 
         layout.addWidget(self.preview_stack, 1)
+
+        # Animation controls live below the viewport, not in the crowded file
+        # header. The whole strip is hidden until a model with sequences opens.
+        self.anim_bar = QFrame()
+        theme.set_role(self.anim_bar, "strip")
+        abar = QHBoxLayout(self.anim_bar)
+        abar.setContentsMargins(8, 4, 8, 4)
+        abar.setSpacing(6)
+        self.anim_title = QLabel("Animation")
+        theme.set_role(self.anim_title, "dim")
+        abar.addWidget(self.anim_title)
+        self.seq_combo = QComboBox()
+        self.seq_combo.setMinimumWidth(120)
+        self.seq_combo.setMaximumWidth(220)
+        self.seq_combo.setToolTip("Animation sequence to preview")
+        self.seq_combo.currentIndexChanged.connect(self._select_sequence)
+        abar.addWidget(self.seq_combo)
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setCheckable(True)
+        self.play_btn.setMaximumWidth(58)
+        self.play_btn.setToolTip("Play or pause the sampled sequence")
+        theme.set_role(self.play_btn, "ghost")
+        self.play_btn.toggled.connect(self._toggle_playback)
+        abar.addWidget(self.play_btn)
+        self.anim_slider = QSlider(Qt.Horizontal)
+        self.anim_slider.setRange(0, 0)
+        self.anim_slider.setMinimumWidth(120)
+        self.anim_slider.setToolTip("Scrub sampled animation frames")
+        self.anim_slider.valueChanged.connect(self._set_animation_frame)
+        abar.addWidget(self.anim_slider, 1)
+        self.frame_label = QLabel("0/0")
+        theme.set_role(self.frame_label, "dim")
+        self.frame_label.setMinimumWidth(48)
+        abar.addWidget(self.frame_label)
+        self.bone_btn = QPushButton("Bones")
+        self.bone_btn.setCheckable(True)
+        self.bone_btn.setMaximumWidth(62)
+        self.bone_btn.setToolTip("Overlay node pivots and bone links")
+        theme.set_role(self.bone_btn, "ghost")
+        self.bone_btn.toggled.connect(
+            lambda on: self.model_view.set_bones_visible(on))
+        abar.addWidget(self.bone_btn)
+        self._animation_controls = (self.anim_bar, self.seq_combo,
+                                    self.play_btn, self.anim_slider,
+                                    self.frame_label, self.bone_btn)
+        self.anim_bar.setVisible(False)
+        self.anim_bar.setSizePolicy(QSizePolicy.Preferred,
+                                    QSizePolicy.Fixed)
+        layout.addWidget(self.anim_bar)
 
     # ------------------------------------------------------------ entry
     def clear(self):
@@ -458,12 +472,14 @@ class PreviewPane(QWidget):
 
     def _show_animation_controls(self, visible):
         show = bool(visible) and self._animation_plan is not None
-        for widget in self._animation_controls:
+        for widget in getattr(self, "_animation_controls", ()):
             widget.setVisible(show)
         if not show:
             self._anim_timer.stop()
-            self.play_btn.setChecked(False)
-            self.bone_btn.setChecked(False)
+            for button in ("play_btn", "bone_btn"):
+                widget = getattr(self, button, None)
+                if widget is not None:
+                    widget.setChecked(False)
             view = getattr(self, "model_view", None)
             if view is not None:
                 view.set_bones_visible(False)
