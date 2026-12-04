@@ -11,13 +11,17 @@ sidecar.
 
 | Snapshot | State |
 |---|---|
-| Version | `1.5.0` plus post-release local fixes |
-| Test gate | **161 passed / 0 failed** in 240.45 s |
+| Version | `1.5.0` released; GUI rework and preview fixes are local, unreleased work |
+| Test gate | **210 passed / 0 failed** in 449.61 s after the GUI rework |
 | CLI dependencies | none |
 | Optional | `PySide6` for the GUI, `Pillow` for JPEG BLP pixels and PNG output |
-| Publishing | local commits only in this working session |
+| Publishing | local commits only in this working session; nothing was pushed |
 
 ![w3xmpq GUI — all files](docs/images/gui_all_files.png)
+
+The screenshots below show the pre-rework inspector; the current GUI keeps the
+same workflows but uses the compact action row, findings cards and preview
+router described in the [GUI](#gui) section.
 
 ---
 
@@ -117,22 +121,36 @@ w3xmpq gui map.w3x
 ```
 
 The GUI opens each archive in its own tab and keeps scan, extraction, rebuild,
-diff and batch work on background threads.
+diff, batch and preview work on background threads.
 
-- **Inspector layout** — folder tree, file table and preview pane.
-- **Tabs** — one archive per tab; `Ctrl+W` closes, `Ctrl+Tab` cycles.
+- **Inspector layout** — one compact action row with Extract ▾, Analyze ▾ and
+  a Findings badge; a toggleable, counted folder tree; a vertical splitter
+  between the tree and the findings drawer. Flat maps hide the tree.
+- **Tabs** — one archive per tab; `Ctrl+W` closes, `Ctrl+Tab` cycles. Open
+  failures show an inline retry page instead of a modal dialog.
+- **Quick open** — `Ctrl+P` fuzzy-searches the current archive and jumps to a
+  file without leaving the keyboard.
 - **Live filter** — `Ctrl+F` narrows 1000+ recovered blocks; chips filter by
   scripts, textures, models, sounds, unnamed, failed and encrypted files.
 - **Advanced columns** — block, packed size, flags and source are available
-  from the header menu; flag meanings appear in tooltips.
+  from the header menu; flag meanings appear in tooltips. The Name column
+  paints type badges and a warning glyph on failed blocks, while Status stays
+  blank for recovered rows.
 - **Recovery provenance** — the `Src` column shows how each name and key was
   recovered: `listfile`, `known`, `guess`, `crack`, `named` or `plain`.
-- **Preview** — text and JASS highlighting, hex, decoded images and static 3D
-  models.
+- **Preview** — a compact router over text/JASS, hex, decoded textures and an
+  animated 3D model view. Multi-selection shows a bounded extract panel.
+- **Findings drawer** — structured Report and Safety cards with severity
+  chips, collapsible detail and clickable file/block references; completed
+  jobs live in a TaskBar details popover.
+- **Batch tab** — folder drop, live per-map rows, a progress bar, numeric
+  sorting, Open output folder and Copy results as CSV.
 - **Find in file** — `Ctrl+Shift+F` searches forward inside large scripts.
 - **In-app diff** — pairs files by name and shows both sides at the first
   difference.
-- **Dark theme** — `Ctrl+Shift+D`; layout and theme are remembered.
+- **Themes** — `Ctrl+Shift+D` toggles light/dark; all colours come from theme
+  tokens, including the 3D viewport. Layout state is v2 and still restores
+  older v1 settings.
 
 ### Texture preview
 
@@ -152,9 +170,20 @@ dump.
 ### Static model preview
 
 A single click on an `MDLX`/`.mdx` row shows a loading page, then opens an
-orbitable rest-pose mesh. Use left-drag to orbit, wheel to zoom, right-drag to
-pan, plus wireframe, reset-view and **Export FBX** buttons. No temporary FBX is
-created just to preview a model.
+orbitable mesh. Use left-drag to orbit, wheel to zoom, right-drag to pan, with
+wireframe, reset-view and **Export FBX** in a floating toolbar over the
+viewport. No temporary FBX is created just to preview a model.
+
+Named animation sequences appear in a strip below the viewport with
+Play/Pause, a frame scrubber and a **Bones** overlay, so bone placement can be
+checked before export. Work stays responsive: mesh building, texture decoding
+and animation sampling run on background tasks with stale-result guards.
+
+**Hide FX** is on by default. It suppresses geosets whose texture cannot be
+decoded and small team-colour/blend quads that act as impact, trail, glow or
+billboard effects in Warcraft III. The header reports `HIDDEN N`; uncheck Hide
+FX to inspect the raw geometry. This affects only the preview — FBX export
+still writes the raw geosets.
 
 Some Warcraft III members named `A.mpq` … `Z.mpq` are not MPQ archives: they
 are concatenated `MDLX` blobs. `T.mpq` in `War3.mpq` contains 239 models. The
@@ -280,7 +309,7 @@ what each pattern means instead of returning only a pass/fail verdict.
 ## Development snapshot
 
 `1.5.0` was prepared locally as `6e037bb` with tag `v1.5.0`. The local branch
-then gained four post-release tooling fixes, all committed locally and not
+then gained preview fixes and a full GUI rework, all committed locally and not
 pushed by this session:
 
 | Commit | Change |
@@ -289,10 +318,23 @@ pushed by this session:
 | `343eabb` | detect concatenated `MDLX` packs and export the selected member |
 | `1e044d7` | fix the black PySide6 preview viewport |
 | `27e26e9` | fix JPEG BLP preview, add model loading page and cache hot paths |
+| `b50d36f` | render real BLP pixels in the model preview |
+| `3c483d5` | add bounded MDX animation preview with bone overlay |
+| `7bb6375` | move animation controls below the model viewport |
+| `b4e0c0c` | hide unresolved-texture geosets by default |
+| `b451b1c` | hide small effect quads with resolved textures |
+| `a582ce5` | GUI theme foundation |
+| `a155a87` | findings drawer rework |
+| `fe97d00` | split preview pane and background model loading |
+| `bfb7bde` | archive view layout |
+| `0e1c3a5` | batch tab rework |
+| `69b088f` | main-window error page and Quick open |
+| `7775459` | final gate tests for the GUI rework |
 
-Current focused suite: **161 passed / 0 failed**. The GUI regressions cover
-pack navigation, deferred loading, decode-error visibility, preview-cache
-reuse and PySide6-compatible GL calls. Changelog details live in
+Current full suite: **210 passed / 0 failed** in 449.61 s. The GUI gates cover
+v1→v2 layout restore, 900×600 primary-action reachability, both themes (including
+the 3D viewport background), no hardcoded colours outside `theme.py`, and a
+preview header within 360 px. Changelog details live in
 [CHANGELOG.md](CHANGELOG.md).
 
 ---

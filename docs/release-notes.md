@@ -1,5 +1,27 @@
 # Release notes
 
+## Unreleased — GUI rework and preview fixes (local only)
+
+The following work sits on top of `v1.5.0` in local commits and has not been
+pushed or published.
+
+- Model preview now renders real BLP pixels, lists named MDX sequences with
+  Play/Pause, a frame scrubber and a bone overlay, and hides effect quads by
+  default through **Hide FX**. Animation sampling is bounded and preview-only;
+  FBX export still writes raw geosets.
+- The GUI was reworked in seven steps: theme tokens and QSS, structured
+  findings cards, a split preview router with background loading, a compact
+  archive action row and multi-select panel, a live batch tab, inline open
+  errors plus Quick open (`Ctrl+P`), and a final acceptance gate.
+- Compatibility is preserved: older preview/summary widget names still work,
+  `layout_state()` writes schema v2 but restores v1 settings, and existing
+  shortcuts and menus are unchanged.
+
+Validation: full separate `w3xmpq` suite **210 passed / 0 failed** in 449.61 s.
+Nested commits run from `b50d36f` through `7775459`; phase details are in
+[CHANGELOG.md](../CHANGELOG.md). No screenshot parity with Warcraft III is
+claimed.
+
 ## v1.5.0 — 2026-11-27
 
 ### Added
