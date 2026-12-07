@@ -18,11 +18,17 @@
 - Each hit records source index, source path, source kind, member, size and
   SHA-256. `--out` writes only the winning bytes; `--json` is machine-safe and
   never embeds byte arrays. A missing file is a clean partial result.
+- Added reusable source profiles: `w3xmpq.core.layered.load_profile()` reads
+  a JSON list or `w3xmpq-source-profile-v1` object with profile-relative paths.
+  `resolve --profile FILE` appends explicit `--source` entries after the
+  profile stack.
 - Added `w3xmpq.core.layered.resolve_member()` and `tests/test_layered.py`
-  (8 guards). The pattern is a clean-room take on layered data sources from
-  W3AndroidEngine; no AGPL code was copied.
+  (13 guards). The pattern is a clean-room take on layered data sources from
+  W3AndroidEngine and upstream Warsmash; no AGPL code was copied.
 
 ### Verified — GUI rework gate
+- Full separate `w3xmpq` suite after layered resolution and source profiles:
+  **223 passed / 0 failed** in 484.96 s.
 - Added `tests/test_gui_rework_gate.py` for the final acceptance checks: an
   old v1 saved-layout JSON restores and re-saves as v2, 900×600 keeps every
   primary action reachable, both themes repaint the archive/model/texture/

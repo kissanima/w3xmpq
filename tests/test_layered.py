@@ -15,7 +15,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, '..', 'src')))
 
 from w3xmpq.cli import main as cli_main  # noqa: E402
-from w3xmpq.core.layered import (SCHEMA, normalise_member,  # noqa: E402
+from w3xmpq.core.layered import (PROFILE_SCHEMA, SCHEMA,  # noqa: E402
+                                 load_profile, normalise_member,
                                  resolve_member)
 from w3xmpq.core.mpq_write import build_mpq  # noqa: E402
 
@@ -85,6 +86,33 @@ class TestLayeredResolver(unittest.TestCase):
         self.assertIsNone(report['resolved'])
         self.assertEqual(report['hits'], [])
 
+    def test_profile_resolves_relative_sources(self):
+        profile = os.path.join(self.tmp.name, 'sources.json')
+        with open(profile, 'w', encoding='utf-8') as handle:
+            json.dump({'schema': PROFILE_SCHEMA,
+                       'sources': ['override.mpq', 'base.mpq']}, handle)
+        loaded = load_profile(profile)
+        self.assertEqual(loaded['schema'], PROFILE_SCHEMA)
+        self.assertEqual(loaded['sources'], [self.override, self.base])
+
+        report = resolve_member('Scripts/common.j', loaded['sources'])
+        self.assertEqual(report['resolved']['source'], self.override)
+        self.assertEqual(report['resolved']['sha256'],
+                         hashlib.sha256(b'MAP').hexdigest())
+
+    def test_profile_accepts_plain_list(self):
+        profile = os.path.join(self.tmp.name, 'plain.json')
+        with open(profile, 'w', encoding='utf-8') as handle:
+            json.dump(['base.mpq'], handle)
+        self.assertEqual(load_profile(profile)['sources'], [self.base])
+
+    def test_profile_rejects_unknown_schema(self):
+        profile = os.path.join(self.tmp.name, 'bad.json')
+        with open(profile, 'w', encoding='utf-8') as handle:
+            json.dump({'schema': 'other', 'sources': ['base.mpq']}, handle)
+        with self.assertRaises(ValueError):
+            load_profile(profile)
+
     def test_cli_resolves_writes_output_and_emits_json(self):
         out = os.path.join(self.tmp.name, 'out', 'common.j')
         stdout = io.StringIO()
@@ -111,6 +139,28 @@ class TestLayeredResolver(unittest.TestCase):
                 'resolve', 'Missing.txt', '--source', self.base, '--json'])
         self.assertEqual(code, 1)
         self.assertFalse(json.loads(stdout.getvalue())['found'])
+
+    def test_cli_profile_and_extra_sources(self):
+        profile = os.path.join(self.tmp.name, 'sources.json')
+        with open(profile, 'w', encoding='utf-8') as handle:
+            json.dump(['override.mpq'], handle)
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = cli_main([
+                'resolve', 'Scripts/common.j', '--profile', profile,
+                '--source', self.base, '--json'])
+        self.assertEqual(code, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload['source_count'], 2)
+        self.assertEqual(payload['resolved']['source'], self.override)
+
+    def test_cli_requires_a_source(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as caught:
+                cli_main(['resolve', 'Scripts/common.j', '--json'])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn('at least one --source', stderr.getvalue())
 
 
 if __name__ == '__main__':

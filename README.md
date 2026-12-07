@@ -12,7 +12,7 @@ sidecar.
 | Snapshot | State |
 |---|---|
 | Version | `1.5.0` released; GUI rework and preview fixes are local, unreleased work |
-| Test gate | **210 passed / 0 failed** in 449.61 s after the GUI rework |
+| Test gate | **223 passed / 0 failed** in 484.96 s after layered resolve + profiles |
 | CLI dependencies | none |
 | Optional | `PySide6` for the GUI, `Pillow` for JPEG BLP pixels and PNG output |
 | Publishing | local commits only in this working session; nothing was pushed |
@@ -126,20 +126,31 @@ w3xmpq resolve "Units\Human\Footman\Footman.mdx" \
 # Show every hit and write the winning bytes to disk.
 w3xmpq resolve Scripts\common.j --source map.w3x --source War3.mpq \
   --all -o common.j
+
+# Reuse a stack from a JSON profile (relative paths are profile-relative).
+w3xmpq resolve Scripts\common.j --profile sources.json
 ```
 
 Each hit records `source_index`, `source`, `kind` (`archive` or `folder`),
 `member`, `size` and `sha256`. The first hit wins unless `--all` is given.
 Missing files return exit code `1` and an empty `hits` list rather than a
 guessed result. This is a clean-room implementation of the layered-data-source
-pattern studied in W3AndroidEngine; no code from that AGPL project is used.
+pattern studied in W3AndroidEngine and upstream Warsmash; no code from those
+AGPL projects is used.
+
+A profile is either a plain JSON list or
+`{"schema": "w3xmpq-source-profile-v1", "sources": [...]}`. With `--profile`,
+explicit `--source` values are appended after the profile stack, so the profile
+keeps priority.
 
 The Python API is:
 
 ```python
-from w3xmpq.core.layered import resolve_member
+from w3xmpq.core.layered import load_profile, resolve_member
 
 report = resolve_member("Scripts\\common.j", ["map.w3x", "War3.mpq"])
+profile = load_profile("sources.json")
+report = resolve_member("Scripts\\common.j", profile["sources"])
 ```
 
 ---
@@ -361,7 +372,7 @@ pushed by this session:
 | `69b088f` | main-window error page and Quick open |
 | `7775459` | final gate tests for the GUI rework |
 
-Current full suite: **210 passed / 0 failed** in 449.61 s. The GUI gates cover
+Current full suite: **223 passed / 0 failed** in 484.96 s. The GUI gates cover
 v1→v2 layout restore, 900×600 primary-action reachability, both themes (including
 the 3D viewport background), no hardcoded colours outside `theme.py`, and a
 preview header within 360 px. Changelog details live in

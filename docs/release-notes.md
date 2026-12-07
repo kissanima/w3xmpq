@@ -16,11 +16,18 @@ pushed or published.
 - Compatibility is preserved: older preview/summary widget names still work,
   `layout_state()` writes schema v2 but restores v1 settings, and existing
   shortcuts and menus are unchanged.
+- `w3xmpq resolve MEMBER --source PATH ...` reads one logical WC3 path through
+  an ordered stack of MPQ archives and folders. It reports source/size/SHA-256
+  provenance, supports `--all`, `--out` and `--json`, and returns a clean
+  partial result when the member is absent.
+- Reusable source profiles were added: `sources.json` can be a plain JSON list
+  or a `w3xmpq-source-profile-v1` object, paths are profile-relative, and
+  explicit `--source` entries are appended after the profile stack.
 
-Validation: full separate `w3xmpq` suite **210 passed / 0 failed** in 449.61 s.
-Nested commits run from `b50d36f` through `7775459`; phase details are in
-[CHANGELOG.md](../CHANGELOG.md). No screenshot parity with Warcraft III is
-claimed.
+Validation: full separate `w3xmpq` suite **223 passed / 0 failed** in 484.96 s.
+The layered resolver/profile layer adds 13 focused guards. Nested commits run
+from `b50d36f` onward; phase details are in [CHANGELOG.md](../CHANGELOG.md).
+No screenshot parity with Warcraft III is claimed.
 
 ## v1.5.0 — 2026-11-27
 

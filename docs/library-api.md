@@ -43,6 +43,7 @@ and name guessing is ambiguous.
 |---|---|---|
 | `resolve_member(member, sources, all_hits=False, include_data=False)` | `dict` | Reads one logical path through an ordered stack of MPQ archives and folders. First hit wins unless `all_hits`; each hit has `source_index`, `source`, `kind`, `member`, `size` and `sha256`. `include_data=True` adds raw bytes for CLI output. |
 | `normalise_member(path)` | `str` | WC3-style backslash member path. |
+| `load_profile(path)` | `dict` | Load a JSON source stack (plain list or `w3xmpq-source-profile-v1`); relative paths resolve against the profile folder. |
 
 ```python
 from w3xmpq.core.layered import resolve_member

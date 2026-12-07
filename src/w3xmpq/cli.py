@@ -13,7 +13,7 @@ import sys
 from . import __version__
 from .core.extract import (extract_archive, load_listfile, open_archive,
                            scan_archive)
-from .core.layered import resolve_member
+from .core.layered import load_profile, resolve_member
 from .core.diff import diff_archives
 from .core.batch import batch_extract
 from .core.mpq_write import rebuild_map
@@ -77,8 +77,19 @@ def cmd_open(args):
 
 def cmd_resolve(args):
     """Resolve one path through an ordered stack of archives and folders."""
+    sources = []
+    if args.profile:
+        try:
+            profile = load_profile(args.profile)
+        except Exception as e:
+            _die(e)
+        sources.extend(profile['sources'])
+    sources.extend(args.source or [])
+    if not sources:
+        _die("resolve needs at least one --source or a --profile")
+
     try:
-        report = resolve_member(args.member, args.source, all_hits=args.all,
+        report = resolve_member(args.member, sources, all_hits=args.all,
                                 include_data=bool(args.out))
     except Exception as e:
         _die(e)
@@ -490,9 +501,11 @@ def build_parser():
         description="Read one logical path through sources in order. The first "
                     "hit wins and every hit reports its source and SHA-256.")
     pres.add_argument("member", help="logical WC3 path, e.g. Scripts\\common.j")
-    pres.add_argument("--source", action="append", required=True,
-                      metavar="PATH",
+    pres.add_argument("--source", action="append", metavar="PATH",
                       help="archive or folder; repeat to build a stack")
+    pres.add_argument("--profile", metavar="JSON",
+                      help="reusable source stack; --source entries are "
+                           "appended after it")
     pres.add_argument("--all", action="store_true",
                       help="report every hit instead of stopping at the first")
     pres.add_argument("-o", "--out", metavar="FILE",
