@@ -137,6 +137,19 @@ class TestArchiveLayout(unittest.TestCase):
         painter.end()
         self.assertFalse(image.isNull())
 
+        # QStyledItemDelegate.paint() re-runs initStyleOption and would put the
+        # model text back, so the Name column must draw the style background
+        # directly instead of calling super() there.
+        source_path = os.path.join(_HERE, '..', 'src', 'w3xmpq', 'gui',
+                                   'file_model.py')
+        with open(source_path, encoding='utf-8') as handle:
+            source = handle.read()
+        name_paint = source.split('if index.column() != COL_NAME:', 1)[1]
+        name_paint = name_paint.split('def sizeHint(', 1)[0]
+        self.assertIn('style.drawControl(QStyle.CE_ItemViewItem, opt, '
+                      'painter, opt.widget)', source)
+        self.assertNotIn('super().paint(painter, opt, index)', name_paint)
+
 
 if __name__ == '__main__':
     unittest.main()

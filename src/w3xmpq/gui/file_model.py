@@ -19,9 +19,9 @@ plus N hide/show calls.
 from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QRectF, Qt,
                             QSortFilterProxyModel, Signal)
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QPainter, QPalette)
-from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QMenu, QStyle,
-                               QStyleOptionViewItem, QStyledItemDelegate,
-                               QTableView)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHeaderView,
+                               QMenu, QStyle, QStyleOptionViewItem,
+                               QStyledItemDelegate, QTableView)
 
 from ..core import filetypes
 from . import theme
@@ -97,7 +97,12 @@ class TypeIconDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)
         text = opt.text
         opt.text = ""
-        super().paint(painter, opt, index)  # selection / alternating row
+        # QStyledItemDelegate.paint() calls initStyleOption() internally and
+        # would restore the DisplayRole text, drawing the name twice. Draw the
+        # style background directly, then paint our own name exactly once.
+        style = opt.widget.style() if opt.widget is not None \
+            else QApplication.style()
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
         if not text:
             return
 

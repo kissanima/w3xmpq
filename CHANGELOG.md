@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed — duplicated file names in the archive table
+- The Name column's type-badge delegate cleared `opt.text` and then called
+  `QStyledItemDelegate.paint()`, which re-ran `initStyleOption()` and restored
+  the text. Qt painted the name once and the delegate painted it again, so long
+  names looked doubled/overlapping.
+- The delegate now paints the style background directly with
+  `QStyle.CE_ItemViewItem` and draws the name once itself. `test_archive_layout.py`
+  guards against reintroducing the `super().paint()` call in the Name path.
+
 ### New — layered path resolution
 - Added `w3xmpq resolve MEMBER --source PATH [--source PATH ...]`. It reads one
   logical WC3 path through an ordered stack of MPQ archives and folders, with
