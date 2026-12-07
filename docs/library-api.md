@@ -37,6 +37,22 @@ manifest = extract_archive("mymap.w3x", "outdir/")
 path to a text file — useful when the archive has no internal `(listfile)`
 and name guessing is ambiguous.
 
+### `w3xmpq.core.layered`
+
+| Function | Returns | Notes |
+|---|---|---|
+| `resolve_member(member, sources, all_hits=False, include_data=False)` | `dict` | Reads one logical path through an ordered stack of MPQ archives and folders. First hit wins unless `all_hits`; each hit has `source_index`, `source`, `kind`, `member`, `size` and `sha256`. `include_data=True` adds raw bytes for CLI output. |
+| `normalise_member(path)` | `str` | WC3-style backslash member path. |
+
+```python
+from w3xmpq.core.layered import resolve_member
+
+report = resolve_member("Scripts\\common.j", ["map.w3x", "War3.mpq"])
+if report["found"]:
+    print(report["resolved"]["source"],
+          report["resolved"]["sha256"])
+```
+
 ### `w3xmpq.core.keycrack`
 
 | Function | Returns | Notes |

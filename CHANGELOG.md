@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### New — layered path resolution
+- Added `w3xmpq resolve MEMBER --source PATH [--source PATH ...]`. It reads one
+  logical WC3 path through an ordered stack of MPQ archives and folders, with
+  first-match-wins by default and `--all` to report every hit.
+- Each hit records source index, source path, source kind, member, size and
+  SHA-256. `--out` writes only the winning bytes; `--json` is machine-safe and
+  never embeds byte arrays. A missing file is a clean partial result.
+- Added `w3xmpq.core.layered.resolve_member()` and `tests/test_layered.py`
+  (8 guards). The pattern is a clean-room take on layered data sources from
+  W3AndroidEngine; no AGPL code was copied.
+
 ### Verified — GUI rework gate
 - Added `tests/test_gui_rework_gate.py` for the final acceptance checks: an
   old v1 saved-layout JSON restores and re-saves as v2, 900×600 keeps every

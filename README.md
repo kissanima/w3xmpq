@@ -95,6 +95,8 @@ copyrighted game data is committed.
 
 ```bash
 w3xmpq open   map.w3x                    # archive information
+w3xmpq resolve Scripts\common.j --source map.w3x --source War3.mpq
+                                           # layered lookup with provenance
 w3xmpq list   map.w3x                    # recovered file table
 w3xmpq extract map.w3x -o out/           # extract everything
 w3xmpq extract map.w3x -f "war3map"      # selective extraction
@@ -111,6 +113,34 @@ w3xmpq mdx2fbx Footman.mdx -o Footman.fbx --json
 All commands accept `--json` where applicable. Exit codes are `0` ok, `1`
 partial and `2` fatal. The full command contract is in
 [library-api.md](docs/library-api.md).
+
+### Layered resolution
+
+Warcraft III reads one logical path through a stack of sources: the map first,
+then base MPQs and folders. `resolve` repeats that lookup for inspection:
+
+```bash
+w3xmpq resolve "Units\Human\Footman\Footman.mdx" \
+  --source map.w3x --source War3.mpq --source War3x.mpq --json
+
+# Show every hit and write the winning bytes to disk.
+w3xmpq resolve Scripts\common.j --source map.w3x --source War3.mpq \
+  --all -o common.j
+```
+
+Each hit records `source_index`, `source`, `kind` (`archive` or `folder`),
+`member`, `size` and `sha256`. The first hit wins unless `--all` is given.
+Missing files return exit code `1` and an empty `hits` list rather than a
+guessed result. This is a clean-room implementation of the layered-data-source
+pattern studied in W3AndroidEngine; no code from that AGPL project is used.
+
+The Python API is:
+
+```python
+from w3xmpq.core.layered import resolve_member
+
+report = resolve_member("Scripts\\common.j", ["map.w3x", "War3.mpq"])
+```
 
 ---
 

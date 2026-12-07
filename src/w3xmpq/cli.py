@@ -13,6 +13,7 @@ import sys
 from . import __version__
 from .core.extract import (extract_archive, load_listfile, open_archive,
                            scan_archive)
+from .core.layered import resolve_member
 from .core.diff import diff_archives
 from .core.batch import batch_extract
 from .core.mpq_write import rebuild_map
@@ -72,6 +73,49 @@ def cmd_open(args):
     print("  block table entries %d" % meta['block_table_entries'])
     print("  files (existing)    %d" % meta['files_existing'])
     return 0
+
+
+def cmd_resolve(args):
+    """Resolve one path through an ordered stack of archives and folders."""
+    try:
+        report = resolve_member(args.member, args.source, all_hits=args.all,
+                                include_data=bool(args.out))
+    except Exception as e:
+        _die(e)
+
+    if args.out and report['resolved']:
+        data = report['resolved'].pop('data', None)
+        if data is not None:
+            outdir = os.path.dirname(os.path.abspath(args.out))
+            if outdir and not os.path.isdir(outdir):
+                os.makedirs(outdir, exist_ok=True)
+            with open(args.out, 'wb') as handle:
+                handle.write(data)
+
+    printable = dict(report)
+    printable['hits'] = [
+        {k: v for k, v in hit.items() if k != 'data'}
+        for hit in report['hits']]
+    if printable['resolved'] is not None:
+        printable['resolved'] = {
+            k: v for k, v in printable['resolved'].items() if k != 'data'}
+
+    if args.json:
+        _print_json(printable)
+    elif printable['resolved']:
+        hit = printable['resolved']
+        print("%s -> source[%d] %s (%s, %d bytes)"
+              % (printable['member'], hit['source_index'], hit['source'],
+                 hit['kind'], hit['size']))
+        print("sha256 %s" % hit['sha256'])
+        if args.all and len(printable['hits']) > 1:
+            print("other hits:")
+            for other in printable['hits'][1:]:
+                print("  source[%d] %s" % (other['source_index'], other['source']))
+    else:
+        print("%s not found in %d sources"
+              % (printable['member'], printable['source_count']))
+    return 0 if printable['found'] else 1
 
 
 def cmd_list(args):
@@ -440,6 +484,22 @@ def build_parser():
     po.add_argument("--json", action="store_true", help="machine output")
     po.set_defaults(func=cmd_open)
 
+    pres = sub.add_parser(
+        "resolve",
+        help="resolve one path through an ordered stack of archives/folders",
+        description="Read one logical path through sources in order. The first "
+                    "hit wins and every hit reports its source and SHA-256.")
+    pres.add_argument("member", help="logical WC3 path, e.g. Scripts\\common.j")
+    pres.add_argument("--source", action="append", required=True,
+                      metavar="PATH",
+                      help="archive or folder; repeat to build a stack")
+    pres.add_argument("--all", action="store_true",
+                      help="report every hit instead of stopping at the first")
+    pres.add_argument("-o", "--out", metavar="FILE",
+                      help="write the resolved bytes to FILE")
+    pres.add_argument("--json", action="store_true", help="machine output")
+    pres.set_defaults(func=cmd_resolve)
+
     pl = sub.add_parser("list", help="list recovered files (no writing)")
     pl.add_argument("archive")
     pl.add_argument("--json", action="store_true")
@@ -598,6 +658,8 @@ def _no_args_welcome():
     print("then run it from that folder, for example:")
     print()
     print('  w3xmpq open   "C:\\path\\to\\map.w3x"          # archive info')
+    print('  w3xmpq resolve Scripts\\common.j --source map.w3x '
+          '--source War3.mpq  # layered lookup')
     print('  w3xmpq list   "C:\\path\\to\\map.w3x"          # file table')
     print('  w3xmpq extract "C:\\path\\to\\map.w3x" -o out/  # extract all')
     print('  w3xmpq report "C:\\path\\to\\map.w3x"          # how is it locked?')
