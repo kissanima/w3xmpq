@@ -1,9 +1,11 @@
 # Release notes
 
-## Unreleased — GUI rework and preview fixes (local only)
+## v1.6.0 — 2026-12-15
 
-The following work sits on top of `v1.5.0` in local commits and has not been
-pushed or published.
+This release builds on `v1.5.0` with a reworked GUI, real model textures and
+animation preview, and layered source resolution with reusable profiles.
+Standalone binaries are attached to the GitHub release; source installs
+continue to work with `pip install .`.
 
 - Model preview now renders real BLP pixels, lists named MDX sequences with
   Play/Pause, a frame scrubber and a bone overlay, and hides effect quads by
@@ -24,7 +26,7 @@ pushed or published.
   or a `w3xmpq-source-profile-v1` object, paths are profile-relative, and
   explicit `--source` entries are appended after the profile stack.
 
-Validation: full separate `w3xmpq` suite **223 passed / 0 failed** in 484.96 s.
+Validation: full separate `w3xmpq` suite **223 passed / 0 failed** in 419.62 s.
 The layered resolver/profile layer adds 13 focused guards. Nested commits run
 from `b50d36f` onward; phase details are in [CHANGELOG.md](../CHANGELOG.md).
 No screenshot parity with Warcraft III is claimed.

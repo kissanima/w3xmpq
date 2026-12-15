@@ -11,11 +11,11 @@ sidecar.
 
 | Snapshot | State |
 |---|---|
-| Version | `1.5.0` released; GUI rework and preview fixes are local, unreleased work |
-| Test gate | **223 passed / 0 failed** in 484.96 s after layered resolve + profiles |
+| Version | `1.6.0` — GUI rework, real BLP/model preview, layered resolve + source profiles |
+| Test gate | **223 passed / 0 failed** in 419.62 s after layered resolve + profiles |
 | CLI dependencies | none |
 | Optional | `PySide6` for the GUI, `Pillow` for JPEG BLP pixels and PNG output |
-| Publishing | local commits only in this working session; nothing was pushed |
+| Publishing | tagged as `v1.6.0`; GitHub release carries standalone binaries |
 
 ![w3xmpq GUI — all files](docs/images/gui_all_files.png)
 
@@ -349,9 +349,8 @@ what each pattern means instead of returning only a pass/fail verdict.
 
 ## Development snapshot
 
-`1.5.0` was prepared locally as `6e037bb` with tag `v1.5.0`. The local branch
-then gained preview fixes and a full GUI rework, all committed locally and not
-pushed by this session:
+`v1.6.0` is tagged from the current `main` branch and includes the work that
+followed `v1.5.0`:
 
 | Commit | Change |
 |---|---|
@@ -371,11 +370,15 @@ pushed by this session:
 | `0e1c3a5` | batch tab rework |
 | `69b088f` | main-window error page and Quick open |
 | `7775459` | final gate tests for the GUI rework |
+| `a7f6cbd` | refresh repo page and release notes |
+| `9287978` | layered path resolution with provenance |
+| `595f99f` | fix duplicated archive file names |
+| `f77a24b` | reusable source profiles for layered resolve |
 
-Current full suite: **223 passed / 0 failed** in 484.96 s. The GUI gates cover
-v1→v2 layout restore, 900×600 primary-action reachability, both themes (including
-the 3D viewport background), no hardcoded colours outside `theme.py`, and a
-preview header within 360 px. Changelog details live in
+Full suite for this snapshot: **223 passed / 0 failed** in 419.62 s. The GUI
+gates cover v1→v2 layout restore, 900×600 primary-action reachability, both
+themes (including the 3D viewport background), no hardcoded colours outside
+`theme.py`, and a preview header within 360 px. Changelog details live in
 [CHANGELOG.md](CHANGELOG.md).
 
 ---

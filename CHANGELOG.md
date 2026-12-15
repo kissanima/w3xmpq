@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## v1.6.0 — 2026-12-15
+
+### Changed — release version
+- Package metadata, the source-checkout version fallback, README, release
+  notes and this changelog now identify the snapshot as `1.6.0`. The tag is
+  `v1.6.0`; the GitHub release carries standalone CLI/GUI binaries.
 
 ### Fixed — duplicated file names in the archive table
 - The Name column's type-badge delegate cleared `opt.text` and then called
@@ -28,7 +33,7 @@
 
 ### Verified — GUI rework gate
 - Full separate `w3xmpq` suite after layered resolution and source profiles:
-  **223 passed / 0 failed** in 484.96 s.
+  **223 passed / 0 failed** in 419.62 s.
 - Added `tests/test_gui_rework_gate.py` for the final acceptance checks: an
   old v1 saved-layout JSON restores and re-saves as v2, 900×600 keeps every
   primary action reachable, both themes repaint the archive/model/texture/
